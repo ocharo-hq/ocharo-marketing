@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ocharo promo</title>
+<style>
+  :root { --ink:#20211e; --paper:#f8f7f3; --accent:#dd492f; --stone:#646760; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:#0d0d0c; }
+  body.preview { display:grid; place-items:center; overflow:hidden; }
+  #stage { position:relative; width:1080px; height:1920px; overflow:hidden; background:var(--paper); color:var(--ink);
+    font-family:Georgia, 'Times New Roman', serif; flex:none; }
+  .layer { position:absolute; inset:0; }
+  .caps { font-family:'Helvetica Neue', Arial, sans-serif; font-size:31px; letter-spacing:.32em; text-transform:uppercase; }
+  .tex { background-repeat:repeat; }
+  .stitch { position:absolute; overflow:visible; }
+  .stitch line { stroke:var(--accent); stroke-width:6; stroke-dasharray:30 18; stroke-linecap:round; }
+  .edge { position:absolute; left:0; right:0; height:10px; background:var(--accent); display:none; }
+
+  /* 1 · opener */
+  #s1-mark { position:absolute; left:96px; top:470px; width:150px; height:150px; }
+  #s1-head { position:absolute; left:96px; top:690px; font-size:112px; line-height:1.1; }
+  #s1-head .line { overflow:hidden; padding:0 30px .2em 0; margin-bottom:-.2em; }
+  #s1-head .line span { display:block; white-space:nowrap; }
+  #s1-head em { color:var(--accent); }
+  #s1-kicker { position:absolute; left:96px; top:1330px; color:var(--stone); }
+
+  /* 2 · textiles */
+  .strip { position:absolute; top:0; height:1920px;
+    box-shadow:inset 12px 0 22px -12px rgba(0,0,0,.4), inset -12px 0 22px -12px rgba(0,0,0,.25); }
+  .tag { position:absolute; left:72px; bottom:420px; background:var(--paper); padding:22px 38px 26px;
+    display:flex; align-items:baseline; gap:24px; box-shadow:0 18px 44px rgba(0,0,0,.28); }
+  .tag .n { font-family:'Helvetica Neue', Arial, sans-serif; font-size:24px; letter-spacing:.2em; color:var(--stone); }
+  .tag .name { font-style:italic; font-size:66px; line-height:1; }
+
+  /* 3 · garments */
+  #s3 { background:var(--paper); }
+  #s3-kicker { position:absolute; left:0; right:0; top:690px; text-align:center; color:var(--stone); }
+  #s3-slot { position:absolute; left:0; top:790px; width:1080px; height:307px; overflow:hidden; }
+  #s3-slot .word { position:absolute; left:0; right:0; top:0; text-align:center; font-size:236px; font-weight:bold;
+    font-style:italic; line-height:1.3; white-space:nowrap; color:transparent; -webkit-background-clip:text;
+    background-clip:text; background-size:300px; }
+
+  /* 4 · end card */
+  #s4 { background:var(--ink); }
+  .band { position:absolute; left:0; right:0; height:170px; background-size:300px; }
+  #band-top { top:0; border-bottom:6px solid var(--accent); }
+  #band-bot { bottom:0; border-top:6px solid var(--accent); }
+  #wordmark { position:absolute; left:110px; top:640px; width:860px; }
+  #s4-desc { position:absolute; left:0; right:0; top:1010px; text-align:center; font-style:italic; font-size:56px;
+    color:var(--paper); }
+  #s4-handle { position:absolute; left:0; right:0; top:1170px; text-align:center; font-family:'Helvetica Neue', Arial, sans-serif;
+    font-size:40px; letter-spacing:.14em; color:rgba(248,247,243,.8); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="s1" class="layer">
+    <img id="s1-mark" src="assets/ocharo-symbol-ink.png" alt="">
+    <div id="s1-head">
+      <div class="line"><span>Clothing,</span></div>
+      <div class="line"><span><em>textiles</em></span></div>
+      <div class="line"><span>and stories</span></div>
+      <div class="line"><span>from Uzbekistan.</span></div>
+    </div>
+    <svg id="s1-stitch" class="stitch" style="left:0;top:1250px" width="1080" height="12"><line x1="99" y1="6" x2="981" y2="6"/></svg>
+    <div id="s1-kicker" class="caps">Tashkent · Uzbekistan</div>
+  </div>
+
+  <div id="s2" class="layer">
+    <div class="strip tex" data-tex="ikat-garden"></div>
+    <div class="strip tex" data-tex="adras-indigo"></div>
+    <div class="strip tex" data-tex="atlas-rose"></div>
+    <div class="strip tex" data-tex="bekasam-gold"></div>
+    <div class="strip tex" data-tex="atlas-floral-jewel-ikat"></div>
+    <div class="strip tex" data-tex="atlas-red-heart-ikat"></div>
+  </div>
+  <div id="tag-atlas" class="tag"><span class="n">01</span><span class="name">Atlas</span></div>
+  <div id="fs-adras" class="layer tex" data-tex="adras-indigo">
+    <div class="tag"><span class="n">02</span><span class="name">Adras</span></div>
+  </div>
+  <div id="edge-adras" class="edge"></div>
+  <div id="fs-beqasam" class="layer tex" data-tex="bekasam-gold">
+    <div class="tag"><span class="n">03</span><span class="name">Beqasam</span></div>
+  </div>
+  <div id="edge-beqasam" class="edge"></div>
+
+  <div id="s3" class="layer">
+    <div id="s3-kicker" class="caps">Uzbek textiles in</div>
+    <div id="s3-slot">
+      <span class="word tex" data-tex="scarf-gold-on-red">dresses</span>
+      <span class="word tex" data-tex="scarf-jewel-scroll">chapans</span>
+      <span class="word tex" data-tex="scarf-burgundy-vine">jackets</span>
+    </div>
+    <svg id="s3-stitch" class="stitch" style="left:330px;top:1140px" width="420" height="12"><line x1="3" y1="6" x2="417" y2="6"/></svg>
+  </div>
+  <div id="edge-s3" class="edge"></div>
+
+  <div id="s4" class="layer">
+    <div id="band-top" class="band tex" data-tex="atlas-red-heart-ikat"></div>
+    <div id="band-bot" class="band tex" data-tex="atlas-red-heart-ikat"></div>
+    <img id="wordmark" src="assets/ocharo-wordmark-reverse.png" alt="Ocharo">
+    <div id="s4-desc">Contemporary Uzbek fashion</div>
+    <svg id="s4-stitch" class="stitch" style="left:460px;top:1110px" width="160" height="12"><line x1="3" y1="6" x2="157" y2="6"/></svg>
+    <div id="s4-handle">@ocharostile</div>
+  </div>
+</div>
+
+<script>
+const FPS = 30, DUR = 15;
+const $ = s => document.querySelector(s);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, start, dur) => clamp((t - start) / dur);
+const lerp = (a, b, p) => a + (b - a) * p;
+const E = {
+  out3: p => 1 - Math.pow(1 - p, 3),
+  in3: p => p * p * p,
+  io3: p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2,
+  ioSine: p => -(Math.cos(Math.PI * p) - 1) / 2,
+};
+const texUrl = name => `assets/${name}.webp`;
+document.querySelectorAll('[data-tex]').forEach(el => el.style.backgroundImage = `url(${texUrl(el.dataset.tex)})`);
+
+const el = {
+  s1: $('#s1'), mark: $('#s1-mark'), lines: [...document.querySelectorAll('#s1-head .line span')],
+  s1Stitch: $('#s1-stitch'), s1Kicker: $('#s1-kicker'),
+  s2: $('#s2'), strips: [...document.querySelectorAll('.strip')], tagAtlas: $('#tag-atlas'),
+  adras: $('#fs-adras'), edgeAdras: $('#edge-adras'), beqasam: $('#fs-beqasam'), edgeBeqasam: $('#edge-beqasam'),
+  s3: $('#s3'), edgeS3: $('#edge-s3'), s3Kicker: $('#s3-kicker'), words: [...document.querySelectorAll('#s3-slot .word')],
+  s3Stitch: $('#s3-stitch'),
+  s4: $('#s4'), bandTop: $('#band-top'), bandBot: $('#band-bot'), wordmark: $('#wordmark'),
+  desc: $('#s4-desc'), s4Stitch: $('#s4-stitch'), handle: $('#s4-handle'),
+};
+
+const show = (node, on) => node.style.visibility = on ? 'visible' : 'hidden';
+const drawStitch = (node, p) => node.style.clipPath = `inset(-10px ${(1 - p) * 100}% -10px 0)`;
+const wipeUp = (layer, edge, p) => {
+  show(layer, p > 0);
+  layer.style.clipPath = `inset(${(1 - p) * 100}% 0 0 0)`;
+  edge.style.display = p > 0 && p < 1 ? 'block' : 'none';
+  edge.style.top = `${(1 - p) * 1920 - 5}px`;
+};
+const slideTag = (tag, p) => tag.style.transform = `translateX(${lerp(-130, 0, p)}%)`;
+
+const STRIP = 180, FOCUS = 2;
+const SWAPS = [9.35, 10.2];
+
+function seek(t) {
+  // 1 · opener: needle mark, four headline lines, running stitch
+  show(el.s1, t < 4.2);
+  const pm = E.out3(prog(t, .1, .7));
+  el.mark.style.opacity = pm;
+  el.mark.style.transform = `scale(${lerp(.6, 1, pm)}) rotate(${lerp(-30, 0, pm)}deg)`;
+  el.lines.forEach((line, i) => {
+    line.style.transform = `translateY(${lerp(115, 0, E.out3(prog(t, .35 + i * .22, .65)))}%)`;
+  });
+  drawStitch(el.s1Stitch, E.ioSine(prog(t, 1.25, 1)));
+  const pk = E.out3(prog(t, 1.5, .6));
+  el.s1Kicker.style.opacity = pk;
+  el.s1Kicker.style.transform = `translateY(${lerp(16, 0, pk)}px)`;
+
+  // 2 · six textile strips fall in, the atlas strip widens to full screen
+  show(el.s2, t >= 2.75 && t < 8.7);
+  const pz = E.io3(prog(t, 4.8, .7));
+  el.strips.forEach((strip, i) => {
+    const pin = E.out3(prog(t, 2.8 + i * .07, .75));
+    const x = lerp(i * STRIP, (i - FOCUS) * 1080, pz), w = lerp(STRIP, 1080, pz);
+    const size = i === FOCUS ? lerp(420, 620, pz) + 60 * prog(t, 5.5, 1.2) : 420;
+    const y = (i % 2 ? 1 : -1) * 70 * (t - 2.8);
+    strip.style.left = `${x}px`;
+    strip.style.width = `${w}px`;
+    strip.style.transform = `translateY(${lerp(-102, 0, pin)}%)`;
+    strip.style.backgroundSize = `${size}px`;
+    strip.style.backgroundPosition = `${(w - size) / 2}px ${y}px`;
+  });
+  show(el.tagAtlas, t >= 5.4 && t < 8.7);
+  slideTag(el.tagAtlas, E.out3(prog(t, 5.45, .45)));
+
+  wipeUp(el.adras, el.edgeAdras, E.io3(prog(t, 6.3, .45)));
+  el.adras.style.backgroundSize = '600px';
+  el.adras.style.backgroundPosition = `-60px ${-55 * (t - 6.3)}px`;
+  slideTag(el.adras.querySelector('.tag'), E.out3(prog(t, 6.6, .45)));
+  if (t >= 8.7) show(el.adras, false);
+
+  wipeUp(el.beqasam, el.edgeBeqasam, E.io3(prog(t, 7.2, .45)));
+  el.beqasam.style.backgroundSize = '560px';
+  el.beqasam.style.backgroundPosition = `${60 * (t - 7.2)}px 0px`;
+  slideTag(el.beqasam.querySelector('.tag'), E.out3(prog(t, 7.5, .45)));
+  if (t >= 8.7) show(el.beqasam, false);
+
+  // 3 · textile-filled garment words cycle through one slot
+  wipeUp(el.s3, el.edgeS3, E.io3(prog(t, 8.1, .5)));
+  if (t >= 11.9) show(el.s3, false);
+  const pk3 = E.out3(prog(t, 8.45, .5));
+  el.s3Kicker.style.opacity = pk3;
+  el.s3Kicker.style.transform = `translateY(${lerp(16, 0, pk3)}px)`;
+  el.words.forEach((word, i) => {
+    // both words of a swap share one progress, so they move as a pair and never overlap
+    let y = i === 0 ? lerp(105, 0, E.out3(prog(t, 8.55, .5))) : lerp(105, 0, E.io3(prog(t, SWAPS[i - 1], .55)));
+    if (i < SWAPS.length) y += lerp(0, -105, E.io3(prog(t, SWAPS[i], .55)));
+    word.style.transform = `translateY(${y}%)`;
+    word.style.backgroundPosition = `${-70 * t}px 0px`;
+  });
+  drawStitch(el.s3Stitch, E.ioSine(prog(t, 8.85, .7)));
+
+  // 4 · end card: ink iris, ikat bands, wordmark written left to right
+  const pc = E.io3(prog(t, 11.1, .7));
+  show(el.s4, pc > 0);
+  el.s4.style.clipPath = `circle(${pc * 1400}px at 50% 47%)`;
+  const pb = E.out3(prog(t, 11.55, .6));
+  el.bandTop.style.transform = `translateY(${lerp(-100, 0, pb)}%)`;
+  el.bandBot.style.transform = `translateY(${lerp(100, 0, pb)}%)`;
+  el.bandTop.style.backgroundPosition = `${40 * t}px 0px`;
+  el.bandBot.style.backgroundPosition = `${-40 * t}px 0px`;
+  const m = lerp(-8, 108, E.ioSine(prog(t, 11.85, 1.15)));
+  const mask = `linear-gradient(90deg, #000 0%, #000 ${m - 6}%, transparent ${m}%)`;
+  el.wordmark.style.maskImage = mask;
+  el.wordmark.style.webkitMaskImage = mask;
+  el.wordmark.style.transform =
+    `translateY(${lerp(14, 0, E.out3(prog(t, 11.85, 1)))}px) scale(${lerp(1, 1.03, prog(t, 11.85, 3.15))})`;
+  const pd = E.out3(prog(t, 12.85, .6));
+  el.desc.style.opacity = pd;
+  el.desc.style.transform = `translateY(${lerp(18, 0, pd)}px)`;
+  const ps4 = E.ioSine(prog(t, 13.05, .5));
+  el.s4Stitch.style.clipPath = `inset(-10px ${(1 - ps4) * 50}% -10px ${(1 - ps4) * 50}%)`;
+  const ph = E.out3(prog(t, 13.25, .6));
+  el.handle.style.opacity = ph;
+  el.handle.style.transform = `translateY(${lerp(14, 0, ph)}px)`;
+}
+window.seek = seek;
+
+const sources = [...new Set([...document.querySelectorAll('[data-tex]')].map(n => texUrl(n.dataset.tex)))];
+Promise.all([
+  ...sources.map(src => { const img = new Image(); img.src = src; return img.decode(); }),
+  ...[...document.images].map(img => img.decode()),
+  document.fonts.ready,
+]).then(() => {
+  seek(0);
+  window.promoReady = true;
+  if (new URLSearchParams(location.search).has('render')) return;
+  document.body.classList.add('preview');
+  const stage = $('#stage');
+  const fit = () => stage.style.transform = `scale(${Math.min(innerWidth / 1080, innerHeight / 1920)})`;
+  fit();
+  addEventListener('resize', fit);
+  const start = performance.now();
+  const tick = now => { seek(((now - start) / 1000) % DUR); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+});
+</script>
+</body>
+</html>

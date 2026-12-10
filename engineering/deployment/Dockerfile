@@ -20,7 +20,7 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @ocharomarketing/web build
 
 # ---- Stage 2: publish the .NET API (no Node here; the SPA arrives from stage 1) ----
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.100 AS build
 ARG APP_VERSION=0.0.0
 WORKDIR /src
 COPY ocharo-marketing.backend-services/ ./
@@ -29,7 +29,7 @@ COPY --from=spa /spa/apps/web/dist ./OcharoMarketing.Api/wwwroot
 RUN dotnet publish OcharoMarketing.Api/OcharoMarketing.Api.csproj -c Release -o /app -p:BuildSpa=false -p:Version=${APP_VERSION}
 
 # ---- Stage 3: runtime ----
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 # curl serves the deployment's /health probe; libfontconfig1 is what SkiaSharp's native library links.
 RUN apt-get update && apt-get install --yes --no-install-recommends curl libfontconfig1 && rm -rf /var/lib/apt/lists/*

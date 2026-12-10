@@ -1,6 +1,6 @@
 # Brand site concept — "Abr"
 
-*Last updated: 2026-10-24*
+*Last updated: 2026-11-25*
 
 A hook-level, high-resolution, animated concept site for `ocharo.co`: one recognisable motion
 language, the way Apple's pinned product stage is Apple's. Research only — no build is authorized
@@ -76,6 +76,12 @@ replaces it before public launch.
   drops in without layout changes.
 - Real shoot, later: one day, model + videographer, 4K 50 fps, camera locked off for the rack;
   one session yields both the 16:9 site cut and the 9:16 Reel.
+
+## Campaign motion in the product grid
+
+The Olivia Zwayer × Oh Polly Reel shows the campaign shoot and then reveals the same imagery in a mobile shopping grid. Models change poses inside individual product cards. [Instagram Reel](https://www.instagram.com/reel/Da_gM5sta4l/)
+
+Bring that treatment to the main Ocharo website and evaluate it for the collection pages. Start with a Mediazone look that has a finished photo and a short clip showing the same garment in motion. Use the photo as the card's poster and keep the clip muted.
 
 ## References to study
 

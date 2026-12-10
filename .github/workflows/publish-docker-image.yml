@@ -42,14 +42,14 @@ jobs:
       # fixtures: packaging only, never authenticated publication or live content.
       backends: |
         [{"name": "Backend (ocharo-marketing)", "dir": "engineering/codebase/ocharo-marketing.backend-services",
-          "dotnet": "10.0.300", "lfs": "engineering/codebase/**", "timeout": 30,
+          "dotnet": "11.0.100", "lfs": "engineering/codebase/**", "timeout": 30,
           "run": ["dotnet restore OcharoMarketing.BackendServices.slnx",
                   "dotnet build OcharoMarketing.BackendServices.slnx -c Release --no-restore -p:BuildSpa=false",
-                  "pwsh tests/OcharoMarketing.Tests.Integration/bin/Release/net10.0/playwright.ps1 install --with-deps chromium",
+                  "pwsh tests/OcharoMarketing.Tests.Integration/bin/Release/net11.0/playwright.ps1 install --with-deps chromium",
                   "dotnet test OcharoMarketing.BackendServices.slnx -c Release --no-build -p:BuildSpa=false"],
           "paths": ["engineering/codebase/ocharo-marketing.backend-services/**"]},
          {"name": "Backend (ocharo-blog)", "dir": "engineering/codebase/ocharo-blog.backend-services",
-          "dotnet": "10.0.300", "lfs": "engineering/codebase/**", "timeout": 30,
+          "dotnet": "11.0.100", "lfs": "engineering/codebase/**", "timeout": 30,
           "run": ["dotnet restore OcharoBlog.BackendServices.slnx",
                   "dotnet build OcharoBlog.BackendServices.slnx -c Release --no-restore -p:BuildSpa=false",
                   "dotnet test OcharoBlog.BackendServices.slnx -c Release --no-build -p:BuildSpa=false"],

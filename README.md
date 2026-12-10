@@ -8,7 +8,7 @@ Platform owns canonical released identity and product facts. Studio packages ent
 
 ## Development
 
-Use Node 24, pnpm 10.33.2 and .NET 10. All frontend source is under `engineering/codebase/ocharo-marketing.frontend-services`:
+Use Node 24, pnpm 10.33.2 and .NET 11. All frontend source is under `engineering/codebase/ocharo-marketing.frontend-services`:
 
 | App | Command | Artifact / route |
 |---|---|---|

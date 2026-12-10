@@ -1,6 +1,6 @@
 # Backlog
 
-*Last updated: 2026-11-09*
+*Last updated: 2026-11-25*
 
 ## Features
 
@@ -28,6 +28,7 @@ ChatGPT builds these in the pull order of wow-two-ws `system/sessions/events-int
 
 | Item | Type | Notes |
 |---|---|---|
+| Add campaign motion to website product cards | `product` | **Very important.** Add to the main Ocharo website and evaluate for collection pages. [Brand site concept](../research/brand-site-concept.md#campaign-motion-in-the-product-grid) · [Instagram Reel](https://www.instagram.com/reel/Da_gM5sta4l/) |
 | Channel onboarding and OAuth token lifecycle | `feature` | Account-specific scopes, authorized tests, secure refresh and revocation. Next local build: [delivery increment](../architecture/delivery-increment.md); external execution stays disabled. |
 | Authorized publication and reconciliation | `feature` | Durable stage checkpoints, a concrete destination, provider receipts. |
 | Actual metrics and manual observations | `feature` | Proven metric semantics, timestamps, unavailable states. |
