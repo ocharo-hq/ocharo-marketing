@@ -85,6 +85,7 @@ describe.each(apps)('$name first paint', (app) => {
     expect(html).toContain(
       '<link rel="icon" type="image/png" href="%BASE_URL%favicon-dark.png" media="(prefers-color-scheme: dark)" />',
     );
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />');
     for (const icon of ['favicon.png', 'favicon-dark.png']) expect(pngSize(app.path, icon)).toEqual([64, 64, true]);
     // 180 × 180 on an opaque tile: an RGB PNG (colour type 2) carries no alpha channel.
@@ -94,8 +95,8 @@ describe.each(apps)('$name first paint', (app) => {
   it('paints the splash twin inside the mount node, styled by boot-splash.css with both wordmarks', () => {
     const mount = html.slice(html.indexOf('<div id="root">'), html.indexOf('type="module"'));
     expect(mount).toContain('<div class="boot-splash" role="status"');
-    expect(mount).toContain('src="%BASE_URL%ocharo-wordmark-ink.png"');
-    expect(mount).toContain('src="%BASE_URL%ocharo-wordmark-reverse.png"');
+    expect(mount).toContain('src="%BASE_URL%ocharo-wordmark-ink.svg"');
+    expect(mount).toContain('src="%BASE_URL%ocharo-wordmark-reverse.svg"');
     expect(mount).toContain('<div class="boot-splash-track"><div class="boot-splash-fill"></div></div>');
     for (const rule of [
       '.boot-splash {',
@@ -111,7 +112,7 @@ describe.each(apps)('$name first paint', (app) => {
       'background-color: #c24783',
     ])
       expect(stylesheet).toContain(rule);
-    for (const wordmark of ['ocharo-wordmark-ink.png', 'ocharo-wordmark-reverse.png'])
+    for (const wordmark of ['favicon.svg', 'ocharo-wordmark-ink.svg', 'ocharo-wordmark-reverse.svg'])
       expect(existsSync(resolve(root, app.path, 'public', wordmark))).toBe(true);
   });
 

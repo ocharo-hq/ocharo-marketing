@@ -18,8 +18,8 @@ describe('BootSplash', () => {
         image.getAttribute('src'),
       ]),
     ).toEqual([
-      ['boot-splash-wordmark boot-splash-wordmark-ink', '/studio/ocharo-wordmark-ink.png'],
-      ['boot-splash-wordmark boot-splash-wordmark-reverse', '/studio/ocharo-wordmark-reverse.png'],
+      ['boot-splash-wordmark boot-splash-wordmark-ink', '/studio/ocharo-wordmark-ink.svg'],
+      ['boot-splash-wordmark boot-splash-wordmark-reverse', '/studio/ocharo-wordmark-reverse.svg'],
     ]);
     const bar = () => document.body.querySelector('[role="progressbar"]');
     expect(bar()?.getAttribute('aria-valuenow')).toBe('35');

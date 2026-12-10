@@ -51,16 +51,16 @@ onScopeDispose(() => {
     <template #logo>
       <img
         class="boot-splash-wordmark boot-splash-wordmark-ink"
-        :src="`${props.base}ocharo-wordmark-ink.png`"
+        :src="`${props.base}ocharo-wordmark-ink.svg`"
         alt="Ocharo"
-        width="119"
+        width="106"
         height="40"
       />
       <img
         class="boot-splash-wordmark boot-splash-wordmark-reverse"
-        :src="`${props.base}ocharo-wordmark-reverse.png`"
+        :src="`${props.base}ocharo-wordmark-reverse.svg`"
         alt="Ocharo"
-        width="119"
+        width="106"
         height="40"
       />
     </template>
