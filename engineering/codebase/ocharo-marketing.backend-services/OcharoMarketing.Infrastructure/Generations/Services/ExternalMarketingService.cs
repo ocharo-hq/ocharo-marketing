@@ -101,6 +101,7 @@ public sealed class ExternalMarketingService(IEnumerable<IImageGenerationBroker>
             return;
         }
         var references = new List<ImageReference>();
+        // Older queued jobs can carry a null reference list in their stored payload.
         foreach (var id in request.ReferenceAssetIds ?? [])
         {
             var asset = await assets.ReadAsync(id, ct);

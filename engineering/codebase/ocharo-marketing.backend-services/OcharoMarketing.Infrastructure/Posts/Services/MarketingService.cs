@@ -108,10 +108,10 @@ public sealed class MarketingService(
             ? null
             : await assets.ReadAsync(input.FabricAssetId, ct);
         return cards.Compose(
-            new CardCompositionInput(product.Id, input.PresetId, input.Title, input.Subtitle ?? "", input.Locale,
+            new CardCompositionInput(product.Id, input.PresetId, input.Title, input.Subtitle, input.Locale,
             new CardImage(hero.Bytes, hero.Asset.ContentType),
             fabric is null ? null : new CardImage(fabric.Bytes, fabric.Asset.ContentType),
-            input.Scale ?? 1, input.OffsetX ?? 0, input.OffsetY ?? 0));
+            input.Scale, input.OffsetX, input.OffsetY));
     }
 
     public async Task<GenerationJobModel> RenderAsync(CardInput input, JobRequester? requestedBy, CancellationToken ct)

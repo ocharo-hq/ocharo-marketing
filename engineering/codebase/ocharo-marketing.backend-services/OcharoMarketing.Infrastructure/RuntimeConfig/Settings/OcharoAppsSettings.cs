@@ -1,4 +1,4 @@
-namespace OcharoMarketing.Api.RuntimeConfig.Settings;
+namespace OcharoMarketing.Infrastructure.RuntimeConfig.Settings;
 
 /// <summary>Holds the <c>OcharoApps</c> section: the public addresses of the Ocharo apps and sites Marketing links
 /// to.</summary>

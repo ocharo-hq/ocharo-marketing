@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Api.Access;
 using OcharoMarketing.Api.Generations.Models;
 using OcharoMarketing.Application.Generations.Commands;
-using OcharoMarketing.Application.Generations.Models;
 using WoW.Two.Sdk.Beta.Be.Mediator;
 using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
@@ -30,13 +29,10 @@ public sealed class GenerationsController(ISender sender) : ControllerBase
     }
 
     [HttpPost("generation-jobs")]
-    public async Task<IActionResult> Generate(ImageGenerationInput input, CancellationToken ct)
+    public async Task<IActionResult> Generate(QueueImageGenerationApiRequest input, CancellationToken ct)
     {
-        var command = new GenerationJobQueueCommand
-        {
-            Input = input,
-            Requester = MarketingCaller.Requester(HttpContext)
-        };
+        var command = input.ToCommand(MarketingCaller.Requester(HttpContext));
+
         var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(

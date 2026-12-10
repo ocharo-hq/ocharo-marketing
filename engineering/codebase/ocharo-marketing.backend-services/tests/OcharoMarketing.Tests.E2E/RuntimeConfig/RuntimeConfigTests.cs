@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using AwesomeAssertions;
-using OcharoMarketing.Api.RuntimeConfig.Settings;
+using OcharoMarketing.Infrastructure.RuntimeConfig.Settings;
 using OcharoMarketing.Tests.Support;
 using Xunit;
 

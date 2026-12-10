@@ -1,6 +1,6 @@
-using OcharoMarketing.Api.RuntimeConfig.Models;
+using OcharoMarketing.Application.RuntimeConfig.Models;
 
-namespace OcharoMarketing.Api.RuntimeConfig.Settings;
+namespace OcharoMarketing.Infrastructure.RuntimeConfig.Settings;
 
 /// <summary>Projects the Ocharo app addresses onto the runtime-config keys the Marketing SPA declares.</summary>
 public static class OcharoAppsSettingsExtensions
@@ -22,7 +22,7 @@ public static class OcharoAppsSettingsExtensions
 
     /// <summary>Returns the configured, plain HTTPS addresses for runtime config; any other value is left
     /// out.</summary>
-    public static OcharoRuntimeConfig ToRuntimeConfig(this OcharoAppsSettings settings) => new()
+    public static PublicRuntimeConfig ToRuntimeConfig(this OcharoAppsSettings settings) => new()
     {
         DeskUrl = Public(settings.Desk),
         CatalogueUrl = Public(settings.Catalogue),

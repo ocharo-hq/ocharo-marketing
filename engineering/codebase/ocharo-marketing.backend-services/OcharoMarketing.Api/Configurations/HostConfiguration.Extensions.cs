@@ -1,3 +1,4 @@
+using OcharoMarketing.Application.SystemStatus.Queries;
 using System.Reflection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
@@ -8,7 +9,7 @@ using Npgsql;
 using OcharoMarketing.Api.Core;
 using OcharoMarketing.Api.Core.Errors;
 using OcharoMarketing.Api.Import;
-using OcharoMarketing.Api.RuntimeConfig.Settings;
+using OcharoMarketing.Infrastructure.RuntimeConfig.Settings;
 using OcharoMarketing.Application.Assets.Services;
 using OcharoMarketing.Application.Cards.Brokers;
 using OcharoMarketing.Application.Cards.Services;
@@ -55,6 +56,8 @@ using WoW.Two.Sdk.Beta.Be.Foundation.Options;
 using WoW.Two.Sdk.Beta.Be.Jobs.Core;
 using WoW.Two.Sdk.Beta.Be.Jobs.Core.PersonOperations;
 using WoW.Two.Sdk.Beta.Be.Mediator;
+using WoW.Two.Sdk.Beta.Be.Mediator.Validation;
+using WoW.Two.Sdk.Beta.Be.Foundation.Validation;
 using WoW.Two.Sdk.Beta.Be.Observability.HealthChecks;
 using WoW.Two.Sdk.Beta.Be.Storage.FileSystem;
 using WoW.Two.Sdk.Beta.Be.Web.ErrorMapping;
@@ -426,7 +429,12 @@ public static partial class HostConfiguration
     /// a failure a handler throws into the request's <c>AppResult</c> failure.</summary>
     private static WebApplicationBuilder AddMediator(this WebApplicationBuilder builder)
     {
-        builder.Services.AddMediator(typeof(InfrastructureAssembly).Assembly);
+        var handlers = typeof(InfrastructureAssembly).Assembly;
+        builder.Services
+            .AddMediator(handlers)
+            .AddFluentValidatorsFromAssemblies(handlers)
+            .AddMediatorValidatingInterceptor();
+
         return builder;
     }
 
@@ -475,13 +483,14 @@ public static partial class HostConfiguration
     /// <summary>Configures the anonymous service status the desk reads its version from.</summary>
     private static WebApplication MapSystemStatus(this WebApplication app)
     {
-        app.MapGet("/api/system/status", () => Results.Ok(new
+        app.MapGet("/api/system/status", async (ISender sender, CancellationToken cancellationToken) =>
         {
-            status = "healthy",
-            service = "OcharoMarketing",
-            version = typeof(HostConfiguration).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-                ?.InformationalVersion ?? "dev",
-        }));
+            var version = typeof(HostConfiguration).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+                ?.InformationalVersion ?? "dev";
+            var result = await sender.SendAsync(new GetSystemStatusQuery(version), cancellationToken);
+
+            return result.Match<IResult>(success => Results.Ok(success.Data), failure => throw failure.Error.ToException());
+        });
         return app;
     }
 }

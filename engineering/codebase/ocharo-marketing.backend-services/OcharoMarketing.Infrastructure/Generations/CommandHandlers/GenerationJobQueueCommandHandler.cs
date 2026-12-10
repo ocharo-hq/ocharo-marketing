@@ -32,9 +32,9 @@ internal sealed class GenerationJobQueueCommandHandler(
             return Fail(MarketingErrors.Invalid("Provide a generation prompt under 12000 characters."));
         if (input.ProductId is not null && await repository.FindProductAsync(input.ProductId, ct) is null)
             return Fail(MarketingErrors.NotFound("Product not found."));
-        if ((input.ReferenceAssetIds?.Length ?? 0) > 5)
+        if (input.ReferenceAssetIds.Length > 5)
             return Fail(MarketingErrors.Invalid("Select at most five reference images."));
-        foreach (var reference in input.ReferenceAssetIds ?? [])
+        foreach (var reference in input.ReferenceAssetIds)
             await assets.ReadAsync(reference, ct);
 
         var job = new GenerationJobModel(

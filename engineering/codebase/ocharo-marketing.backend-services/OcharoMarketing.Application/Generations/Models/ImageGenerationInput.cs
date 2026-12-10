@@ -4,6 +4,6 @@ namespace OcharoMarketing.Application.Generations.Models;
 public sealed record ImageGenerationInput(
     string Provider,
     string Prompt,
+    string[] ReferenceAssetIds,
     string? ProductId = null,
-    string[]? ReferenceAssetIds = null,
     string? Model = null);
