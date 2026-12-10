@@ -365,7 +365,7 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             return Invalid("Language must be en, uz or ru.");
 
         var sources = new List<ArticleSource>();
-        foreach (var s in input.Sources ?? [])
+        foreach (var s in input.Sources)
         {
             if (TooLong(s.Label, 300, out var label, out var error)) return DocumentResult.Fail(error);
             if (label is null) return Invalid("Every source needs a label.");
@@ -376,14 +376,14 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         }
 
         var sections = new List<ArticleSection>();
-        foreach (var s in input.Sections ?? [])
+        foreach (var s in input.Sections)
         {
             var section = Section(s, sources.Count);
             if (section.IsFailure(out var error, out var normalized)) return DocumentResult.Fail(error);
             sections.Add(normalized);
         }
 
-        var related = (input.RelatedSlugs ?? [])
+        var related = input.RelatedSlugs
             .Select(r => r.Trim())
             .Where(r => r.Length > 0 && r != slug)
             .Distinct()
@@ -424,7 +424,7 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             textile = checkedTextile;
         }
 
-        var textiles = (input.TextileSlugs ?? [])
+        var textiles = input.TextileSlugs
             .Select(x => x.Trim())
             .Where(x => x.Length > 0 && x != slug)
             .Distinct()
@@ -504,7 +504,7 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             RelatedSlugs = related,
             CardPrompt = cardPrompt,
             Cover = cover,
-            ProductIds = (input.ProductIds ?? [])
+            ProductIds = input.ProductIds
                 .Select(p => p.Trim())
                 .Where(p => p.Length is > 0 and <= 64)
                 .Distinct()

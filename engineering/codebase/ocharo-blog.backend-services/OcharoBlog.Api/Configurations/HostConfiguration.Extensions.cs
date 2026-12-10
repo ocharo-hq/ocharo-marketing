@@ -1,3 +1,4 @@
+using OcharoBlog.Application.SystemStatus.Queries;
 using System.Reflection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -5,7 +6,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using OcharoBlog.Api.Access;
 using OcharoBlog.Api.Blog;
-using OcharoBlog.Api.RuntimeConfig.Settings;
+using OcharoBlog.Infrastructure.RuntimeConfig.Settings;
 using OcharoBlog.Api.Blog.Errors;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
@@ -31,6 +32,8 @@ using WoW.Two.Sdk.Beta.Be.Identity.Signals;
 using WoW.Two.Sdk.Beta.Be.Jobs.Core;
 using WoW.Two.Sdk.Beta.Be.Media.Images;
 using WoW.Two.Sdk.Beta.Be.Mediator;
+using WoW.Two.Sdk.Beta.Be.Mediator.Validation;
+using WoW.Two.Sdk.Beta.Be.Foundation.Validation;
 using WoW.Two.Sdk.Beta.Be.Meta;
 using WoW.Two.Sdk.Beta.Be.Observability.HealthChecks;
 using WoW.Two.Sdk.Beta.Be.Storage.Core;
@@ -317,7 +320,12 @@ public static partial class HostConfiguration
     /// factory.</summary>
     private static WebApplicationBuilder AddMediator(this WebApplicationBuilder builder)
     {
-        builder.Services.AddMediator(typeof(InfrastructureAssembly).Assembly);
+        var handlers = typeof(InfrastructureAssembly).Assembly;
+        builder.Services
+            .AddMediator(handlers)
+            .AddFluentValidatorsFromAssemblies(handlers)
+            .AddMediatorValidatingInterceptor();
+
         // Registered after the mediator's mapping, so it wins over the SDK's data rule for the same exceptions.
         builder.Services.AddExceptionMappingRule<BlogSaveRaceExceptionRule>();
         builder.Services.AddSingleton<IErrorHttpStatusCodeMapper, BlogErrorHttpStatusCodeMapper>();
@@ -395,13 +403,14 @@ public static partial class HostConfiguration
         app.MapIdentityBffEndpoints();
         if (!string.IsNullOrEmpty(app.Configuration[EditorialAccess.SignalUrlKey]))
             app.MapIdentitySignals(EditorialAccess.SignalPath);
-        app.MapGet("/api/system/status", () => Results.Ok(new
+        app.MapGet("/api/system/status", async (ISender sender, CancellationToken cancellationToken) =>
         {
-            status = "healthy",
-            service = "OcharoBlog",
-            version = typeof(HostConfiguration).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-                ?.InformationalVersion ?? "dev",
-        }));
+            var version = typeof(HostConfiguration).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+                ?.InformationalVersion ?? "dev";
+            var result = await sender.SendAsync(new GetSystemStatusQuery(version), cancellationToken);
+
+            return result.Match<IResult>(success => Results.Ok(success.Data), failure => throw failure.Error.ToException());
+        });
         return app;
     }
 }

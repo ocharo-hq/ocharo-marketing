@@ -23,6 +23,13 @@ public sealed class ArticleFormattingStorageTests
             [Section("**Silk** and *cotton*.\n\n> A closer look.\n\n- First detail\n- Second "
                 + "detail\n\n[Source](https://example.com)")],
         Sources = [new("Source", "https://example.com", null)],
+        Language = "en",
+        Places = [],
+        Techniques = [],
+        Motifs = [],
+        TextileSlugs = [],
+        RelatedSlugs = [],
+        ProductIds = [],
     };
 
     [Theory]

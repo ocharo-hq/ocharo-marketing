@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using OcharoBlog.Api.Blog.Requests;
 using OcharoBlog.Application.Blog.Commands;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Queries;
@@ -44,22 +45,20 @@ public sealed class ArticlesController(ISender sender) : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create(ArticleInput input, CancellationToken ct)
+    public async Task<IActionResult> Create(CreateUpdateArticleApiRequest input, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new ArticleCreateCommand { Input = input }, ct);
+        var command = input.ToCommand();
+
+        var result = await sender.SendAsync(command, ct);
 
         return Detail(result);
     }
 
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, ArticleInput input, CancellationToken ct)
+    public async Task<IActionResult> Update(Guid id, CreateUpdateArticleApiRequest input, CancellationToken ct)
     {
-        var command = new ArticleUpdateCommand
-        {
-            Id = id,
-            Input = input,
-            CanApprove = HttpContext.Items["Ocharo.CanApprove"] is true,
-        };
+        var command = input.ToCommand(id, HttpContext.Items["Ocharo.CanApprove"] is true);
+
         var result = await sender.SendAsync(command, ct);
 
         return Detail(result);

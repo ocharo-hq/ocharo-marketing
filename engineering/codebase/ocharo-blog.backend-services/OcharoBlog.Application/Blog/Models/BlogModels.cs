@@ -33,20 +33,20 @@ public sealed record ArticleDetail(
     int ReadMinutes,
     int Words);
 
-/// <summary>Create/update payload; lifecycle changes use the dedicated commands.</summary>
+/// <summary>Represents the editable article values after request mapping.</summary>
 public sealed record ArticleInput
 {
     public int? ExpectedRevision { get; init; }
     public required string Slug { get; init; }
     public required string Topic { get; init; }
-    public string Language { get; init; } = "en";
-    public string Publication { get; init; } = "blog";
-    public string Kind { get; init; } = "story";
-    public IReadOnlyList<string>? Places { get; init; }
-    public IReadOnlyList<string>? Techniques { get; init; }
-    public IReadOnlyList<string>? Motifs { get; init; }
-    public IReadOnlyList<string>? Occasions { get; init; }
-    public IReadOnlyList<string>? TextileSlugs { get; init; }
+    public required string Language { get; init; }
+    public required string Publication { get; init; }
+    public required string Kind { get; init; }
+    public required IReadOnlyList<string> Places { get; init; }
+    public required IReadOnlyList<string> Techniques { get; init; }
+    public required IReadOnlyList<string> Motifs { get; init; }
+    public required IReadOnlyList<string> Occasions { get; init; }
+    public required IReadOnlyList<string> TextileSlugs { get; init; }
     public TextileDetails? Textile { get; init; }
     public ImageProvenance? ImageProvenance { get; init; }
     public required string Title { get; init; }
@@ -54,14 +54,14 @@ public sealed record ArticleInput
     public string? Intro { get; init; }
     public string? Format { get; init; }
     public string? ReaderPromise { get; init; }
-    public IReadOnlyList<ArticleSection>? Sections { get; init; }
+    public required IReadOnlyList<ArticleSection> Sections { get; init; }
     public string? Takeaway { get; init; }
     public string? ClosingQuestion { get; init; }
-    public IReadOnlyList<ArticleSource>? Sources { get; init; }
-    public IReadOnlyList<string>? RelatedSlugs { get; init; }
+    public required IReadOnlyList<ArticleSource> Sources { get; init; }
+    public required IReadOnlyList<string> RelatedSlugs { get; init; }
     public string? CardPrompt { get; init; }
     public ArticleCover? Cover { get; init; }
-    public IReadOnlyList<string>? ProductIds { get; init; }
+    public required IReadOnlyList<string> ProductIds { get; init; }
     public string? SeoTitle { get; init; }
     public string? SeoDescription { get; init; }
     public string? TranslationKey { get; init; }

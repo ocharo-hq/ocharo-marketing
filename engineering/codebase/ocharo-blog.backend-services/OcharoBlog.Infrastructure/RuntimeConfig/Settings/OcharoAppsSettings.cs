@@ -1,4 +1,4 @@
-namespace OcharoBlog.Api.RuntimeConfig.Settings;
+namespace OcharoBlog.Infrastructure.RuntimeConfig.Settings;
 
 /// <summary>Holds the <c>OcharoApps</c> section: the public addresses of the Ocharo apps and sites Editorial links
 /// to.</summary>
