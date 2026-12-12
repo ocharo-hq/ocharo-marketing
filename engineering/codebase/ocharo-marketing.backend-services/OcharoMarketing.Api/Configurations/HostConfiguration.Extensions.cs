@@ -45,25 +45,25 @@ using OcharoMarketing.Persistence.Import;
 using OcharoMarketing.Persistence.Inquiries;
 using OcharoMarketing.Persistence.Operations.Repositories;
 using OcharoMarketing.Persistence.Scanning;
-using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
-using WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore;
-using WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore.Postgres;
-using WoW.Two.Sdk.Beta.Be.Data.Migrations.Bespoke;
-using WoW.Two.Sdk.Beta.Be.Files.Client;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Configuration.ConfigCheck;
-using WoW.Two.Sdk.Beta.Be.Foundation.Options;
-using WoW.Two.Sdk.Beta.Be.Jobs.Core;
-using WoW.Two.Sdk.Beta.Be.Jobs.Core.PersonOperations;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Mediator.Validation;
-using WoW.Two.Sdk.Beta.Be.Foundation.Validation;
-using WoW.Two.Sdk.Beta.Be.Observability.HealthChecks;
-using WoW.Two.Sdk.Beta.Be.Storage.FileSystem;
-using WoW.Two.Sdk.Beta.Be.Web.ErrorMapping;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Factories;
-using WoW.Two.Sdk.Beta.Be.Web.Json;
-using WoW.Two.Sdk.Beta.Be.Web.ProblemDetails;
+using WoD.Sdk.Beta.Be.Data.Abstractions;
+using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore;
+using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Postgres;
+using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
+using WoD.Sdk.Beta.Be.Files.Client;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Configuration.ConfigCheck;
+using WoD.Sdk.Beta.Be.Foundation.Options;
+using WoD.Sdk.Beta.Be.Jobs.Core;
+using WoD.Sdk.Beta.Be.Jobs.Core.PersonOperations;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Mediator.Validation;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
+using WoD.Sdk.Beta.Be.Observability.HealthChecks;
+using WoD.Sdk.Beta.Be.Storage.FileSystem;
+using WoD.Sdk.Beta.Be.Web.ErrorMapping;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Factories;
+using WoD.Sdk.Beta.Be.Web.Json;
+using WoD.Sdk.Beta.Be.Web.ProblemDetails;
 
 namespace OcharoMarketing.Api.Configurations;
 
@@ -191,7 +191,7 @@ public static partial class HostConfiguration
                 gate.SourcePath);
     }
 
-    /// <summary>Registers the shared local blob storage: the whole asset store in a run without WoW2 Files, and the
+    /// <summary>Registers the shared local blob storage: the whole asset store in a run without WoD Files, and the
     /// assets and exports made before Files in a run with it.</summary>
     private static WebApplicationBuilder AddBlobStorage(this WebApplicationBuilder builder)
     {
@@ -201,11 +201,11 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Holds the root URL of the WoW2 Files instance Marketing stores its assets and draft exports in; unset,
+    /// <summary>Holds the root URL of the WoD Files instance Marketing stores its assets and draft exports in; unset,
     /// they stay in the local blob folder.</summary>
     private const string FilesBaseUrlKey = "Files:BaseUrl";
 
-    /// <summary>Registers the asset store: WoW2 Files over HTTP when <see cref="FilesBaseUrlKey"/> is set, by tokens of
+    /// <summary>Registers the asset store: WoD Files over HTTP when <see cref="FilesBaseUrlKey"/> is set, by tokens of
     /// Marketing's own Identity client (a person's exchanged within their session, Marketing's own otherwise), else the
     /// local blob folder. Both read at resolve time, so a test host's settings decide. The boot backfill runs after the
     /// startup migration, and waits while the earlier release's SQLite store awaits import-sqlite.</summary>
@@ -236,7 +236,7 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Tells whether this run stores assets and draft exports in WoW2 Files.</summary>
+    /// <summary>Tells whether this run stores assets and draft exports in WoD Files.</summary>
     internal static bool UsesFiles(IServiceProvider provider) =>
         provider.GetRequiredService<IConfiguration>()[FilesBaseUrlKey] is { Length: > 0 };
 

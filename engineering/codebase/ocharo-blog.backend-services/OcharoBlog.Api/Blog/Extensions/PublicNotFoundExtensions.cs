@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using OcharoBlog.Application.Blog.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoBlog.Api.Blog.Extensions;
 

@@ -1,4 +1,4 @@
-import { createAppRouter, type RouteConfig, type RouteHandle } from '@wow-two-beta/fe/router';
+import { createAppRouter, type RouteConfig, type RouteHandle } from '@wod-sdk-beta/fe/router';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
 import type { MarketingSection } from '../domain/shared/MarketingSections';

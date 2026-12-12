@@ -13,7 +13,7 @@ Shared state for the chats on this work: `otto` (Sonnet entrance, status and rep
   - one Claude chat builds the trendy transitions; it needs a gallery to choose from -- mocks only, white or gray frames are fine;
   - Claude must be able to push into the gallery a name, the animation and the Python code, for now;
   - an editing app comes later;
-  - open: build it as an Ocharo app or a WoW2 app -- a possible own online video editor with a subscription later, free for Ocharo, which Ocharo Marketing uses directly for scheduled posts.
+  - open: build it as an Ocharo app or a WoD app -- a possible own online video editor with a subscription later, free for Ocharo, which Ocharo Marketing uses directly for scheduled posts.
 - Direction (developer, 2026-11-26, to `ana`): "video" does not fit as the name; probably 2 separate repos -- the editor stays only an editor, with a lot of its own code; a second editor on top of it works with trends specifically and keeps the main editor code out; trends start with IG Reels, which is what these transitions are for.
 
 ## Brief (developer, 2026-11-26)
@@ -22,7 +22,7 @@ Shared state for the chats on this work: `otto` (Sonnet entrance, status and rep
 - Machine-readable export (JSON) so Claude and the Python builder read the same registry; the Python styles stay the render engine for now.
 - Gallery UI: grid of looping previews, filter by energy / use / status, detail page with params.
 - User flow: pick a transition per reel section; the selection saves as a section plan the builder can render.
-- English UI only; follow the repo's `CLAUDE.md` and the WoW2 SDK conventions.
+- English UI only; follow the repo's `CLAUDE.md` and the WoD SDK conventions.
 
 ## Sources
 
@@ -69,7 +69,7 @@ Paths relative to `ocharo-ws/`.
 - Backend: `ocharo-marketing.backend-services` (Clean Arch -- `Api`, `Application`, `Domain`, `Infrastructure`, `Persistence`, `tests`).
 - Planning: `engineering/planning/backlog.md`, `engineering/planning/version-track/v0.1/v0.1.md`; product docs under `product/`.
 - Uncommitted work from another lane sits in `ocharo-blog.backend-services`, `ocharo-marketing.backend-services` (`Api`, `Application`, `Infrastructure`, `Persistence`, `tests`, `Directory.*.props`), `engineering/deployment/*Dockerfile` and `.github/workflows`; untracked `product/marketing/reels.md` and `output/` -- not ours; never revert or stage it.
-- Desk `apps/web`: Vue on `@wow-two-beta/fe` 0.0.45 and `lucide-vue-next`; areas `automation`, `channels`, `connections`, `delivery`, `posts`, `products`, `results` under `src/presentation/`.
+- Desk `apps/web`: Vue on `@wod-sdk-beta/fe` 0.0.97 and `lucide-vue-next`; areas `automation`, `channels`, `connections`, `delivery`, `posts`, `products`, `results` under `src/presentation/`.
 - The desk and editor still start in Uzbek with a language choice; English-only is the rule, the switch is later work.
 - `ocharo-assets` owns the former Motion experiment and reusable models -- a candidate home for preview media or the render engine; Platform owns canonical brand facts.
 
@@ -77,8 +77,8 @@ Paths relative to `ocharo-ws/`.
 
 - Registry home: repo file (JSON / YAML in git, exported) vs Marketing app DB (seeded, exported) vs both.
 - Stable style id scheme and how doc numbers map to it.
-- Where preview media lives and is served from (`ocharo-ws` docs, `ocharo-assets`, Marketing public assets, WoW2 File Storage later).
-- Which app hosts the gallery (`web` desk, `editorial`, or a new app) and which WoW2 SDK pieces it uses.
+- Where preview media lives and is served from (`ocharo-ws` docs, `ocharo-assets`, Marketing public assets, WoD File Storage later).
+- Which app hosts the gallery (`web` desk, `editorial`, or a new app) and which WoD SDK pieces it uses.
 - Section plan shape: reel → music grid → sections (bars, style id, param overrides, media refs) the Python builder renders.
 
 ## Decisions

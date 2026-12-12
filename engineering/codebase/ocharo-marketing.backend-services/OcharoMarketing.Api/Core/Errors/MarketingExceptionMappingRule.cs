@@ -1,7 +1,7 @@
 using Npgsql;
 using OcharoMarketing.Application.Cards;
 using OcharoMarketing.Application.Core.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Api.Core.Errors;
 

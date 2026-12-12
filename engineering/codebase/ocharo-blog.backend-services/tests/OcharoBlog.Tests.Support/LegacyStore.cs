@@ -34,7 +34,7 @@ public static class LegacyStore
 
     /// <summary>Gets the journal a store from a live environment holds: the thirty published stories the seed made with
     /// their topics, settings and images, plus a story scheduled with an offset and saved twice, an image already in
-    /// WoW2 Files and an edit receipt.</summary>
+    /// WoD Files and an edit receipt.</summary>
     public static Task<Rows> JournalAsync() => Journal.Value;
 
     /// <summary>Writes the journal to a new store at <paramref name="path"/>.</summary>
@@ -122,7 +122,7 @@ public static class LegacyStore
         revisions.Add(Snapshot(first, "Created"));
         revisions.Add(Snapshot(current, "Scheduled"));
 
-        // An image already in WoW2 Files, and the receipt of an edit made from another image.
+        // An image already in WoD Files, and the receipt of an edit made from another image.
         media[0].FileId = FileId;
         var edit = new MediaEditRecord
         {

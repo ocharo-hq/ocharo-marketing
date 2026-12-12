@@ -2,8 +2,8 @@
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed, ref } from 'vue';
 import { Send, ShieldCheck, RefreshCw } from 'lucide-vue-next';
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { CheckboxInput } from '@wow-two-beta/fe/presentation/forms';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { CheckboxInput } from '@wod-sdk-beta/fe/presentation/forms';
 import {
   Modal,
   ModalContent,
@@ -11,8 +11,8 @@ import {
   ModalTitle,
   ModalDescription,
   ModalFooter,
-} from '@wow-two-beta/fe/presentation/overlays';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+} from '@wod-sdk-beta/fe/presentation/overlays';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import StatusIndicator from '../common/StatusIndicator.vue';
 import { useMarketingWorkspace } from '../../application/common';
 import { useSnapshotConfirmation } from '../../application/delivery';

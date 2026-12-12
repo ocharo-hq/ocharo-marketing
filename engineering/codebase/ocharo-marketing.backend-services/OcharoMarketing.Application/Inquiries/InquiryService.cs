@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using OcharoMarketing.Application.Core.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 namespace OcharoMarketing.Application.Inquiries;
 
 /// <summary>Consented, bounded inbound enquiries; no outgoing message is sent.</summary>

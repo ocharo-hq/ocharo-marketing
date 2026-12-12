@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref } from "vue";
-import { SplashScreen } from "@wow-two-beta/fe/presentation/feedback";
+import { SplashScreen } from "@wod-sdk-beta/fe/presentation/feedback";
 import { useUiLocale } from "./UseUiLocale";
 
 /**

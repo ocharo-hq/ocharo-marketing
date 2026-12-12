@@ -2,7 +2,7 @@
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed } from 'vue';
 
-import { Badge } from '@wow-two-beta/fe/presentation/display';
+import { InertPill } from '@wod-sdk-beta/fe/presentation/display';
 
 import { MarketingExtensions } from '../../domain/marketing';
 const { t: ui } = useUiLocale();
@@ -23,5 +23,5 @@ const variant = computed(() =>
 </script>
 
 <template>
-  <Badge :variant="variant" size="sm">{{ ui(MarketingExtensions.statusLabel(status)) }}</Badge>
+  <InertPill :variant="variant" size="sm">{{ ui(MarketingExtensions.statusLabel(status)) }}</InertPill>
 </template>

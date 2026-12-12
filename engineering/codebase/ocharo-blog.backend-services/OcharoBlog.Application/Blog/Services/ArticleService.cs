@@ -4,11 +4,11 @@ using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using DetailResult = WoW.Two.Sdk.Beta.Be.Foundation.Results.Result<OcharoBlog.Application.Blog.Models.ArticleDetail>;
-using DocumentResult = WoW.Two.Sdk.Beta.Be.Foundation.Results.Result<OcharoBlog.Domain.Blog.ArticleDocument>;
-using TagsResult = WoW.Two.Sdk.Beta.Be.Foundation.Results.Result<System.Collections.Generic.IReadOnlyList<string>>;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using DetailResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<OcharoBlog.Application.Blog.Models.ArticleDetail>;
+using DocumentResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<OcharoBlog.Domain.Blog.ArticleDocument>;
+using TagsResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<System.Collections.Generic.IReadOnlyList<string>>;
 
 namespace OcharoBlog.Application.Blog.Services;
 

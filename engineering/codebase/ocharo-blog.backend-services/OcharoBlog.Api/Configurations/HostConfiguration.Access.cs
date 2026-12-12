@@ -4,10 +4,10 @@ using Npgsql;
 using OcharoBlog.Api.Access;
 using OcharoBlog.Persistence;
 using OcharoBlog.Persistence.Access;
-using WoW.Two.Sdk.Beta.Be.Caching.Postgres;
-using WoW.Two.Sdk.Beta.Be.Identity.Bff;
-using WoW.Two.Sdk.Beta.Be.Identity.Jwt;
-using WoW.Two.Sdk.Beta.Be.Identity.Signals;
+using WoD.Sdk.Beta.Be.Caching.Postgres;
+using WoD.Sdk.Beta.Be.Identity.Bff;
+using WoD.Sdk.Beta.Be.Identity.Jwt;
+using WoD.Sdk.Beta.Be.Identity.Signals;
 
 namespace OcharoBlog.Api.Configurations;
 

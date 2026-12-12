@@ -7,11 +7,11 @@ using OcharoMarketing.Application.Core.Models;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Products.Models;
 using OcharoMarketing.Infrastructure.Import;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Api.Configurations;
 
-/// <summary>Imports the reviewed local source bundle once. With WoW2 Files the seed assets upload as Marketing itself;
+/// <summary>Imports the reviewed local source bundle once. With WoD Files the seed assets upload as Marketing itself;
 /// an unreachable Files leaves the missing ones for the next boot, never the boot. While an earlier release's SQLite
 /// store awaits import-sqlite, it seeds nothing, so the import finds the schema empty.</summary>
 public sealed class SeedImportHostedService(

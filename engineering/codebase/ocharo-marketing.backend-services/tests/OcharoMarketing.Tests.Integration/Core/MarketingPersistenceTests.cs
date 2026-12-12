@@ -8,8 +8,8 @@ using OcharoMarketing.Infrastructure.Assets.Services;
 using OcharoMarketing.Infrastructure.Core;
 using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Storage.FileSystem;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Core;

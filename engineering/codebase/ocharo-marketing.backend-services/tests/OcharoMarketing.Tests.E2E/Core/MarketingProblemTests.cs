@@ -4,8 +4,8 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using AwesomeAssertions;
 using OcharoMarketing.Api.Core.Errors;
-using WoW.Two.Sdk.Beta.Be.Web.ErrorMapping;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Factories;
+using WoD.Sdk.Beta.Be.Web.ErrorMapping;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Factories;
 using Xunit;
 using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 
@@ -55,7 +55,7 @@ public sealed class MarketingProblemTests
 
         var problem = await ProblemAsync(response, HttpStatusCode.RequestEntityTooLarge);
         (problem.GetProperty("code").GetString()).Should().Be("PayloadTooLarge");
-        (problem.GetProperty("type").GetString()).Should().Be("urn:wow-two:error:PayloadTooLarge");
+        (problem.GetProperty("type").GetString()).Should().Be("urn:wod:error:PayloadTooLarge");
         (problem.GetProperty("detail").GetString()).Should().Be("Choose a nonempty image smaller than 25 MB.");
     }
 
@@ -74,7 +74,7 @@ public sealed class MarketingProblemTests
 
         var problem = await ProblemAsync(response, HttpStatusCode.UnsupportedMediaType);
         (problem.GetProperty("code").GetString()).Should().Be("UnsupportedMediaType");
-        (problem.GetProperty("type").GetString()).Should().Be("urn:wow-two:error:UnsupportedMediaType");
+        (problem.GetProperty("type").GetString()).Should().Be("urn:wod:error:UnsupportedMediaType");
         (problem.GetProperty("title").GetString()).Should().Be("Marketing command rejected");
     }
 

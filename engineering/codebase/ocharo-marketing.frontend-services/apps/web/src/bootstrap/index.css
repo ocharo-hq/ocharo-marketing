@@ -1,13 +1,13 @@
 @import 'tailwindcss';
-@import '@wow-two-beta/fe/styles.css';
+@import '@wod-sdk-beta/fe/styles.css';
 
 /* The fe SDK's Ocharo theme (Ink and Raspberry / Neutral graphite) and its ambient backdrop, applied by
    `theme-ocharo` on <html> (index.html) with `dark` from the colour-mode provider. After styles.css, so it wins. */
-@import '@wow-two-beta/fe/themes.css';
+@import '@wod-sdk-beta/fe/themes.css';
 
 /* The Ocharo frame's base and marks, shared with Editorial; the glass is the theme's. */
 @import '@ocharomarketing/connect/OcharoFrame.css';
-@source '../../node_modules/@wow-two-beta/fe/dist';
+@source '../../node_modules/@wod-sdk-beta/fe/dist';
 @source '../../../../packages/connect/src';
 
 /* Type and paper depth are Marketing's own; every colour comes from the theme. */

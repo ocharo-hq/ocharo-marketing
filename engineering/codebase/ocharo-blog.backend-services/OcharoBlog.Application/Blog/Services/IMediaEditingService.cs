@@ -1,6 +1,6 @@
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Foundation.Results;
 
 namespace OcharoBlog.Application.Blog.Services;
 

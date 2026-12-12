@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <PackageReference Include="WoW2.Sdk.Beta.Be" />
-    <!-- WoW2 Files' brokers, behind the asset store. -->
-    <PackageReference Include="WoW2.Sdk.Beta.Be.Files.Abstractions" />
+    <PackageReference Include="WoD.Sdk.Beta.Be" />
+    <!-- WoD Files' brokers, behind the asset store. -->
+    <PackageReference Include="WoD.Sdk.Beta.Be.Files.Abstractions" />
     <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="SkiaSharp" />
   </ItemGroup>

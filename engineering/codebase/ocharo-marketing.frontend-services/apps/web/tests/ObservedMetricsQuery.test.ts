@@ -1,8 +1,8 @@
 import { computed, ref } from 'vue';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ResultExtensions } from '@wow-two-beta/fe/foundation/results';
-import { ApiFailureFactory } from '@wow-two-beta/fe/foundation/http';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
+import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import { MarketingWorkspaceKey, type MarketingWorkspace } from '../src/application/common';
 import type { ScheduleModel } from '../src/domain/marketing';
 import ObservedMetricsPanel from '../src/presentation/results/ObservedMetricsPanel.vue';

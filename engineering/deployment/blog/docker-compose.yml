@@ -3,11 +3,15 @@
 #   docker compose up -d --build
 #
 # The SQLite store lives on the named volume so data survives container replacement.
+# The build restores from GitHub Packages: set WOD_PACKAGES_TOKEN first; it reaches the image build as the BuildKit
+# secret wod_packages_token and stays out of every layer.
 services:
   ocharoblog:
     build:
       context: ../../codebase
       dockerfile: ../deployment/blog/Dockerfile
+      secrets:
+        - wod_packages_token
     image: ocharoblog
     container_name: ocharoblog
     restart: unless-stopped
@@ -15,6 +19,10 @@ services:
       - "127.0.0.1:8200:8080"
     volumes:
       - ocharoblog-data:/data
+
+secrets:
+  wod_packages_token:
+    environment: WOD_PACKAGES_TOKEN
 
 volumes:
   ocharoblog-data:

@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Api.Access;
 using OcharoMarketing.Application.Posts.Commands;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Posts.Controllers;
 

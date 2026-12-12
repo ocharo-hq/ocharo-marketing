@@ -4,18 +4,18 @@ using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Files;
-using WoW.Two.Sdk.Beta.Be.Files.References;
-using WoW.Two.Sdk.Beta.Be.Files.Store;
-using WoW.Two.Sdk.Beta.Be.Files.Uploads;
-using WoW.Two.Sdk.Beta.Be.Files.Urls;
-using WoW.Two.Sdk.Beta.Be.Media.Images;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Files;
+using WoD.Sdk.Beta.Be.Files.References;
+using WoD.Sdk.Beta.Be.Files.Store;
+using WoD.Sdk.Beta.Be.Files.Uploads;
+using WoD.Sdk.Beta.Be.Files.Urls;
+using WoD.Sdk.Beta.Be.Media.Images;
 
 namespace OcharoBlog.Infrastructure.Blog;
 
-/// <summary>The names Editorial's files carry in WoW2 Files, the same the migration manifest gives the files it
+/// <summary>The names Editorial's files carry in WoD Files, the same the migration manifest gives the files it
 /// moves.</summary>
 public static class BlogFiles
 {
@@ -28,7 +28,7 @@ public static class BlogFiles
     public const string MediaReference = "editorial.media";
 }
 
-/// <summary>Stores originals and edited derivatives in WoW2 Files once per SHA-256, and links to them for
+/// <summary>Stores originals and edited derivatives in WoD Files once per SHA-256, and links to them for
 /// <see cref="MediaContent.LinkLifetime"/>; Files makes the 1400 px WebP preview as a variant, so none is written here.
 /// A
 /// file stored before Files reads from the local blob folder through <see cref="MediaStore"/> until the migration fills
@@ -224,15 +224,15 @@ public sealed class FilesMediaStore(
         if (result is Result.Failure failure) throw Refusal(failure.Error).ToException();
     }
 
-    /// <summary>Maps a failure WoW2 Files answered to the error Editorial refuses its request with.</summary>
+    /// <summary>Maps a failure WoD Files answered to the error Editorial refuses its request with.</summary>
     private static AppError Refusal(AppError error)
     {
         return error.Type switch
         {
             AppErrorType.Validation => BlogErrors.Invalid(error.Message),
             AppErrorType.NotFound => BlogErrors.FileGone(),
-            AppErrorType.ExternalUnavailable => BlogErrors.Unavailable("WoW2 Files is unavailable; try again shortly."),
-            _ => BlogErrors.FilesRefused($"WoW2 Files refused the call: {error.Message}"),
+            AppErrorType.ExternalUnavailable => BlogErrors.Unavailable("WoD Files is unavailable; try again shortly."),
+            _ => BlogErrors.FilesRefused($"WoD Files refused the call: {error.Message}"),
         };
     }
 }
@@ -264,7 +264,7 @@ public sealed class FilesMediaBackfill(IBlogRepository repository, IFileStoreBro
             if (page is Result<FilePage>.Failure failure)
             {
                 logger.LogWarning(
-                    "Editorial's file ids stay unfilled: WoW2 Files answered {Type}: {Message}",
+                    "Editorial's file ids stay unfilled: WoD Files answered {Type}: {Message}",
                     failure.Error.Type,
                     failure.Error.Message);
                 return;
@@ -282,7 +282,7 @@ public sealed class FilesMediaBackfill(IBlogRepository repository, IFileStoreBro
 
         if (filled > 0 || waiting.Count > 0)
             logger.LogInformation(
-                "Editorial filled {Filled} file ids from WoW2 Files; {Waiting} still read from the local blob folder.",
+                "Editorial filled {Filled} file ids from WoD Files; {Waiting} still read from the local blob folder.",
                 filled,
                 waiting.Count);
     }

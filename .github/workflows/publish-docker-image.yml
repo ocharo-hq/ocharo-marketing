@@ -1,5 +1,5 @@
 # Verifies, builds and publishes Ocharo Marketing like every product, through the shared delivery workflow in
-# wow-two-platform.pipelines (current → plan → ci → publish):
+# wod-platform.pipelines (current → plan → ci → publish):
 #   main          → release vX.Y.Z (X.Y from the newest version-track folder), bundle on the GitHub release
 #   other branches → candidate sha-<commit>, bundle as an Actions artifact
 #   workflow_dispatch → a candidate for one commit that has no build yet (Wheelhouse's Build action)
@@ -8,7 +8,7 @@
 # publish builds the changed ones, so ci builds no image.
 # Each check runs when its own paths change; a docs-only push runs nothing. Wheelhouse deploys the bundle.
 # Pipelines v0.16.0 is the first tag whose generator accepts deploy.yml's `from` naming another repository of the
-# product.
+# product; v0.18.0 takes the WOD_PACKAGES_TOKEN secret the WoD package feeds need, for ci and the image builds.
 name: publish-docker-image
 
 on:
@@ -34,7 +34,11 @@ concurrency:
 
 jobs:
   delivery:
-    uses: wow-two-platform/wow-two-platform.pipelines/.github/workflows/delivery.yml@v0.16.0
+    uses: wod-platform/wod-platform.pipelines/.github/workflows/delivery.yml@v0.18.0
+    # A caller in another organization passes the secret by name; the pipeline sets it on each check job and hands it
+    # to each image build as the BuildKit secret wod_packages_token.
+    secrets:
+      WOD_PACKAGES_TOKEN: ${{ secrets.WOD_PACKAGES_TOKEN }}
     with:
       commit: ${{ inputs.commit }}
       # Neither solution declares NuGet lockfiles. Card rendering tests need Playwright's Chromium on the runner; the

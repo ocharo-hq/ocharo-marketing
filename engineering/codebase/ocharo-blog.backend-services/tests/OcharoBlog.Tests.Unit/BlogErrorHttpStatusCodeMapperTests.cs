@@ -16,7 +16,7 @@ public sealed class BlogErrorHttpStatusCodeMapperTests
     [Fact]
     public void ToStatusCode_ShouldReturn502_WhenFilesRefusedTheCall()
     {
-        mapper.ToStatusCode(BlogErrors.FilesRefused("WoW2 Files refused the call: quota.")).Should().Be(502);
+        mapper.ToStatusCode(BlogErrors.FilesRefused("WoD Files refused the call: quota.")).Should().Be(502);
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class BlogErrorHttpStatusCodeMapperTests
     public void ToStatusCode_ShouldKeepTheUnexpectedCode_WhenADependencyIsUnavailable()
     {
         BlogErrors.Unavailable("Background removal is unavailable.").Type.Should().Be(AppErrorType.Unexpected);
-        BlogErrors.FilesRefused("WoW2 Files refused the call.").Type.Should().Be(AppErrorType.Unexpected);
+        BlogErrors.FilesRefused("WoD Files refused the call.").Type.Should().Be(AppErrorType.Unexpected);
     }
 
     [Fact]

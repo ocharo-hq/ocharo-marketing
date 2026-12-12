@@ -18,30 +18,30 @@ using OcharoBlog.Persistence;
 using OcharoBlog.Persistence.Blog;
 using OcharoBlog.Persistence.Blog.Errors;
 using OcharoBlog.Persistence.Import;
-using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
-using WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore;
-using WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore.Postgres;
-using WoW.Two.Sdk.Beta.Be.Data.Migrations.Bespoke;
-using WoW.Two.Sdk.Beta.Be.Files.Client;
-using WoW.Two.Sdk.Beta.Be.Foundation.Configuration.ConfigCheck;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Options;
-using WoW.Two.Sdk.Beta.Be.Http.Auth.OAuth2ClientCredentials;
-using WoW.Two.Sdk.Beta.Be.Identity.Bff;
-using WoW.Two.Sdk.Beta.Be.Identity.Signals;
-using WoW.Two.Sdk.Beta.Be.Jobs.Core;
-using WoW.Two.Sdk.Beta.Be.Media.Images;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Mediator.Validation;
-using WoW.Two.Sdk.Beta.Be.Foundation.Validation;
-using WoW.Two.Sdk.Beta.Be.Meta;
-using WoW.Two.Sdk.Beta.Be.Observability.HealthChecks;
-using WoW.Two.Sdk.Beta.Be.Storage.Core;
-using WoW.Two.Sdk.Beta.Be.Storage.FileSystem;
-using WoW.Two.Sdk.Beta.Be.Web.ErrorMapping;
-using WoW.Two.Sdk.Beta.Be.Web.Hosting;
-using WoW.Two.Sdk.Beta.Be.Web.Json;
-using WoW.Two.Sdk.Beta.Be.Web.ProblemDetails;
+using WoD.Sdk.Beta.Be.Data.Abstractions;
+using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore;
+using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Postgres;
+using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
+using WoD.Sdk.Beta.Be.Files.Client;
+using WoD.Sdk.Beta.Be.Foundation.Configuration.ConfigCheck;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Options;
+using WoD.Sdk.Beta.Be.Http.Auth.OAuth2ClientCredentials;
+using WoD.Sdk.Beta.Be.Identity.Bff;
+using WoD.Sdk.Beta.Be.Identity.Signals;
+using WoD.Sdk.Beta.Be.Jobs.Core;
+using WoD.Sdk.Beta.Be.Media.Images;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Mediator.Validation;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
+using WoD.Sdk.Beta.Be.Meta;
+using WoD.Sdk.Beta.Be.Observability.HealthChecks;
+using WoD.Sdk.Beta.Be.Storage.Core;
+using WoD.Sdk.Beta.Be.Storage.FileSystem;
+using WoD.Sdk.Beta.Be.Web.ErrorMapping;
+using WoD.Sdk.Beta.Be.Web.Hosting;
+using WoD.Sdk.Beta.Be.Web.Json;
+using WoD.Sdk.Beta.Be.Web.ProblemDetails;
 
 namespace OcharoBlog.Api.Configurations;
 
@@ -52,7 +52,7 @@ public static partial class HostConfiguration
 
     /// <summary>Registers the SDK boot bundle and the HTTP problem-details boundary: forwarded headers trusted
     /// only from loopback and <c>Deployment:TrustedProxies</c>, the Studio served under <c>/studio/</c>, and the
-    /// public pages free to embed images from WoW2 Files, Catalogue and Brand.</summary>
+    /// public pages free to embed images from WoD Files, Catalogue and Brand.</summary>
     private static WebApplicationBuilder AddHostDefaults(this WebApplicationBuilder builder)
     {
         builder.AddApiDefaults(options =>
@@ -232,11 +232,11 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Holds the root URL of the WoW2 Files instance Editorial stores its media in; unset, media stay in the
+    /// <summary>Holds the root URL of the WoD Files instance Editorial stores its media in; unset, media stay in the
     /// local blob folder.</summary>
     private const string FilesBaseUrlKey = "Files:BaseUrl";
 
-    /// <summary>Registers the media store: WoW2 Files over HTTP when <see cref="FilesBaseUrlKey"/> is set, by tokens of
+    /// <summary>Registers the media store: WoD Files over HTTP when <see cref="FilesBaseUrlKey"/> is set, by tokens of
     /// Editorial's own Identity client (a person's exchanged within their BFF session, Editorial's own otherwise), else
     /// the local blob folder. Both read at resolve time, so a test host's settings decide.</summary>
     private static WebApplicationBuilder AddEditorialFiles(this WebApplicationBuilder builder)
@@ -265,7 +265,7 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Tells whether this run stores media in WoW2 Files.</summary>
+    /// <summary>Tells whether this run stores media in WoD Files.</summary>
     private static bool UsesFiles(IServiceProvider provider) =>
         provider.GetRequiredService<IConfiguration>()[FilesBaseUrlKey] is { Length: > 0 };
 
@@ -283,7 +283,7 @@ public static partial class HostConfiguration
         {
             logger.LogWarning(
                 exception,
-                "Editorial's file ids stay unfilled: WoW2 Files could not be reached at boot.");
+                "Editorial's file ids stay unfilled: WoD Files could not be reached at boot.");
         }
     }
 

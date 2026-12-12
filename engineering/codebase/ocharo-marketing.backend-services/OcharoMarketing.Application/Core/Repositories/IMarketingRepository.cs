@@ -25,13 +25,13 @@ public interface IMarketingRepository
     Task<DraftModel> ApproveDraftAsync(string id, int expectedRevision, CancellationToken cancellationToken);
     Task<ScheduleModel> ScheduleAsync(ScheduleModel schedule, CancellationToken cancellationToken);
     Task<ScheduleModel> CancelScheduleAsync(string id, CancellationToken cancellationToken);
-    /// <summary>Saves a new asset: its local blob, or its WoW2 Files file with an empty blob path.</summary>
+    /// <summary>Saves a new asset: its local blob, or its WoD Files file with an empty blob path.</summary>
     Task SaveAssetAsync(AssetModel asset, string blobPath, CancellationToken cancellationToken, string? fileId = null);
-    /// <summary>Lists the assets stored before WoW2 Files, which still have no file id.</summary>
+    /// <summary>Lists the assets stored before WoD Files, which still have no file id.</summary>
     Task<IReadOnlyList<AssetRecord>> GetAssetsWithoutFileAsync(CancellationToken cancellationToken);
-    /// <summary>Records the WoW2 Files file that holds an asset's bytes.</summary>
+    /// <summary>Records the WoD Files file that holds an asset's bytes.</summary>
     Task SetAssetFileAsync(string id, string fileId, CancellationToken cancellationToken);
-    /// <summary>Finds the WoW2 Files file of a draft revision's export; null while none was recorded.</summary>
+    /// <summary>Finds the WoD Files file of a draft revision's export; null while none was recorded.</summary>
     Task<ExportFileRecord?> FindExportFileAsync(string draftId, int revision, CancellationToken cancellationToken);
     /// <summary>Records a draft revision's export file, and returns the one recorded first, which stays that revision's
     /// export.</summary>

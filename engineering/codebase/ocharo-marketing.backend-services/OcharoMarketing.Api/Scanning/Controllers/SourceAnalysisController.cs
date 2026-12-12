@@ -2,8 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Application.Scanning;
 using OcharoMarketing.Application.Scanning.Commands;
 using OcharoMarketing.Application.Scanning.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Scanning.Controllers;
 

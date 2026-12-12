@@ -20,11 +20,11 @@ using OcharoMarketing.Infrastructure.Operations.Services;
 using OcharoMarketing.Infrastructure.Posts.Services;
 using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using OcharoMarketing.Persistence;
-using WoW.Two.Sdk.Beta.Be.Jobs.Core.PersonOperations;
-using WoW.Two.Sdk.Beta.Be.Storage.FileSystem;
-using WoW.Two.Sdk.Beta.Be.Testing;
+using WoD.Sdk.Beta.Be.Jobs.Core.PersonOperations;
+using WoD.Sdk.Beta.Be.Storage.FileSystem;
+using WoD.Sdk.Beta.Be.Testing;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Posts;
@@ -204,7 +204,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
                         null),
                 MarketingJson.Write(new CardRenderPayload("<html></html>", "t02-bone")), new(Person, Organization),
                 default);
-        operations.AccessLost(Person, Organization);
+        await operations.AccessLostAsync(Person, Organization);
         cards.Failure = new InvalidOperationException("the render ran");
 
         var job = await RunWorkerUntilFinishedAsync(operations);
@@ -232,9 +232,9 @@ public sealed class MarketingServiceTests : IAsyncLifetime
                         null),
                 MarketingJson.Write(new CardRenderPayload("<html></html>", "t02-bone")), new(Person, Organization),
                 default);
-        operations.AccessLost("someone-else", Organization);
-        operations.AccessLost(Person, "another-organization");
-        operations.SessionEnded("session", Person);
+        await operations.AccessLostAsync("someone-else", Organization);
+        await operations.AccessLostAsync(Person, "another-organization");
+        await operations.SessionEndedAsync("session", Person);
         cards.Failure = new CardRenderingException("the render ran");
 
         var job = await RunWorkerUntilFinishedAsync(operations);

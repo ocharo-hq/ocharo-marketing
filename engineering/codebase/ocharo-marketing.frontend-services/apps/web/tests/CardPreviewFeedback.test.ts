@@ -4,7 +4,7 @@ import CardPreview from '../src/presentation/common/CardPreview.vue';
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
 const { previewCard } = vi.hoisted(() => ({ previewCard: vi.fn() }));
 vi.mock('../src/application/common', () => ({ useMarketingWorkspace: () => ({ previewCard }) }));
-vi.mock('@wow-two-beta/fe/foundation/observers', () => ({ useResizeObserver: vi.fn() }));
+vi.mock('@wod-sdk-beta/fe/foundation/observers', () => ({ useResizeObserver: vi.fn() }));
 const composition = { productId: 'piece-1', presetId: 'editorial', title: 'A piece', locale: 'en' };
 let wrapper: ReturnType<typeof mount>;
 beforeEach(() => {

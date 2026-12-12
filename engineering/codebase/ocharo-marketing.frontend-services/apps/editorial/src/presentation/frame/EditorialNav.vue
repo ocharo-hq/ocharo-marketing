@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ExternalLink } from 'lucide-vue-next';
-import { SidebarMenu, SidebarMenuItem } from '@wow-two-beta/fe/presentation/nav';
+import { SidebarMenu, SidebarMenuItem } from '@wod-sdk-beta/fe/presentation/nav';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
 import { EditorialSections, PublicSitePath, type EditorialSection } from '../../domain/shared/EditorialSections';

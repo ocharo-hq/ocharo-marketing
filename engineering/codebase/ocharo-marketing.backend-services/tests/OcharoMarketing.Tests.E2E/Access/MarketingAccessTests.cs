@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using AwesomeAssertions;
 using OcharoMarketing.Persistence.Access;
-using WoW.Two.Sdk.Beta.Be.Caching.Postgres;
+using WoD.Sdk.Beta.Be.Caching.Postgres;
 using Xunit;
 using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 

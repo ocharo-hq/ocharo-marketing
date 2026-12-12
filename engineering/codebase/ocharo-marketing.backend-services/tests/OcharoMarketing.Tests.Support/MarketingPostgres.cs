@@ -5,13 +5,13 @@ using OcharoMarketing.Api.Configurations;
 using OcharoMarketing.Infrastructure.Import;
 using OcharoMarketing.Persistence;
 using Testcontainers.PostgreSql;
-using WoW.Two.Sdk.Beta.Be.Data;
-using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
-using WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore;
-using WoW.Two.Sdk.Beta.Be.Data.Migrations.Bespoke;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Meta;
-using WoW.Two.Sdk.Beta.Be.Testing.Containers.Postgres;
+using WoD.Sdk.Beta.Be.Data;
+using WoD.Sdk.Beta.Be.Data.Abstractions;
+using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore;
+using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Meta;
+using WoD.Sdk.Beta.Be.Testing.Containers.Postgres;
 
 namespace OcharoMarketing.Tests.Support;
 

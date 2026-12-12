@@ -7,7 +7,7 @@ using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Application.Providers;
 using OcharoMarketing.Domain.Deliveries.Entities;
 using OcharoMarketing.Persistence.Core.Repositories;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Persistence.Deliveries.Repositories;
 

@@ -4,7 +4,7 @@ using OcharoMarketing.Application.Core;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Infrastructure.Import;
 using OcharoMarketing.Infrastructure.Operations.Services;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Automation;
 

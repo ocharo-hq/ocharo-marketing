@@ -3,7 +3,7 @@
   <ItemGroup>
     <!-- The PostgreSQL floor (EF Core, Npgsql, snake_case naming) and the bespoke SQL migrator: EF only maps the
          SQL-owned schema. -->
-    <PackageReference Include="WoW2.Sdk.Beta.Be" />
+    <PackageReference Include="WoD.Sdk.Beta.Be" />
     <!-- Reads an earlier release's SQLite store once, for the import-sqlite verb. -->
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>

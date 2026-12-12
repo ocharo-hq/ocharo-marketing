@@ -57,7 +57,7 @@ public sealed class BrandKit(HttpClient http,IOptions<BlogOptions> options,ILogg
                     location,
                     out var absolute)&&absolute.Authority==new Uri(origin)
                     .Authority?absolute.ToString():null;
-            // Brand's WoW2 Files id for the logo, so Editorial references the file instead of copying it; absent before
+            // Brand's WoD Files id for the logo, so Editorial references the file instead of copying it; absent before
             // Files.
             var fileId=
                 logo.ValueKind==JsonValueKind.Object&&logo.TryGetProperty(

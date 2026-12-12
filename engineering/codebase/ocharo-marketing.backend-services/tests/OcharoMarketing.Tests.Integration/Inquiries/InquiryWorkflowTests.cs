@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using AwesomeAssertions;
 using OcharoMarketing.Application.Inquiries;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using OcharoMarketing.Persistence.Inquiries;
 using Xunit;
 namespace OcharoMarketing.Tests.Integration.Inquiries;

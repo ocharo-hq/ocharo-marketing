@@ -3,9 +3,9 @@ using OcharoBlog.Api.Blog.Requests;
 using OcharoBlog.Application.Blog.Commands;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
-using WoW.Two.Sdk.Beta.Be.Web.SecureHeaders;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Web.SecureHeaders;
 
 namespace OcharoBlog.Api.Blog.Controllers;
 
@@ -149,7 +149,7 @@ public sealed class ArticlesController(ISender sender) : ControllerBase
             fail => this.ToProblem(fail.Error));
     }
 
-    private IActionResult Detail(WoW.Two.Sdk.Beta.Be.Mediator.Result.AppResult<ArticleDetail> result)
+    private IActionResult Detail(WoD.Sdk.Beta.Be.Mediator.Result.AppResult<ArticleDetail> result)
     {
         return result.Match<IActionResult>(ok => Ok(ok.Data), fail => this.ToProblem(fail.Error));
     }

@@ -4,8 +4,8 @@ using OcharoMarketing.Api.Access;
 using OcharoMarketing.Application.Inquiries;
 using OcharoMarketing.Application.Inquiries.Commands;
 using OcharoMarketing.Application.Inquiries.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Inquiries.Controllers;
 

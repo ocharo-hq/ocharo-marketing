@@ -17,7 +17,7 @@ Run from the frontend root:
 
 ```sh
 nvm use
-pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile   # needs WOD_PACKAGES_TOKEN (read:packages) for @wod-sdk-beta/*
 pnpm dev
 ```
 

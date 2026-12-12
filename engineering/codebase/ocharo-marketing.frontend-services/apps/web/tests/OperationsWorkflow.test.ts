@@ -8,9 +8,9 @@ beforeLocaleTest(() => {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { shallowRef, ref } from 'vue';
-import { createAppRouter, RouterHistoryMode } from '@wow-two-beta/fe/router';
-import { ResultExtensions } from '@wow-two-beta/fe/foundation/results';
-import { ApiFailureFactory } from '@wow-two-beta/fe/foundation/http';
+import { createAppRouter, RouterHistoryMode } from '@wod-sdk-beta/fe/router';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
+import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import { MarketingWorkspaceKey, type MarketingWorkspace } from '../src/application/common';
 import type {
   ChannelStrategyModel,

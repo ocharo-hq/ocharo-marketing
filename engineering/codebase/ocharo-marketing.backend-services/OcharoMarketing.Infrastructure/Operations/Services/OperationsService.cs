@@ -6,7 +6,7 @@ using OcharoMarketing.Application.Operations.Models;
 using OcharoMarketing.Application.Operations.Repositories;
 using OcharoMarketing.Infrastructure.Automation;
 using OcharoMarketing.Infrastructure.Deliveries.Services;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Operations.Services;
 

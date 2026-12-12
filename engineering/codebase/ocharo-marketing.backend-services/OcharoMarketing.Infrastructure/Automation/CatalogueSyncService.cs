@@ -8,7 +8,7 @@ using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Products.Models;
 using OcharoMarketing.Infrastructure.Core;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Automation;
 

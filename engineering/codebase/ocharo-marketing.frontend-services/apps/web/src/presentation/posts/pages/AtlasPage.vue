@@ -4,15 +4,15 @@ import SelectPickerTrigger from '../../common/PickerTrigger.vue';
 import { computed, ref } from 'vue';
 import { ArrowRight, BookOpen, Download } from 'lucide-vue-next';
 
-import { downloadBlob } from '@wow-two-beta/fe/foundation/files';
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+import { downloadBlob } from '@wod-sdk-beta/fe/foundation/files';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import {
   SelectPicker,
   SelectPickerContent,
   SelectPickerItem,
   SelectPickerValue,
-} from '@wow-two-beta/fe/presentation/forms';
+} from '@wod-sdk-beta/fe/presentation/forms';
 
 import { useMarketingWorkspace } from '../../../application/common';
 import { MarketingExtensions, type AssetModel } from '../../../domain/marketing';

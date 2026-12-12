@@ -2,7 +2,7 @@ using OcharoMarketing.Application.Assets.Models;
 
 namespace OcharoMarketing.Application.Assets.Services;
 
-/// <summary>Defines private bounded immutable marketing asset storage: WoW2 Files when the host names one, the local
+/// <summary>Defines private bounded immutable marketing asset storage: WoD Files when the host names one, the local
 /// blob
 /// folder otherwise and for assets stored before Files.</summary>
 public interface IAssetService

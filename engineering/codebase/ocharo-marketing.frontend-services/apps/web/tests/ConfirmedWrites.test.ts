@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResultExtensions } from '@wow-two-beta/fe/foundation/results';
-import { ApiFailureFactory } from '@wow-two-beta/fe/foundation/http';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
+import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import { createMarketingWorkspace } from '../src/application/common/UseMarketingWorkspace';
 import { marketingApi } from '../src/integration/common';
 import type { WorkspaceModel, ScheduleModel } from '../src/domain/marketing';

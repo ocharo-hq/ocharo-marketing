@@ -5,8 +5,8 @@ using Markdig.Syntax.Inlines;
 using Microsoft.Extensions.Options;
 using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Media.Markdown;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Media.Markdown;
 
 namespace OcharoBlog.Application.Blog.Services;
 

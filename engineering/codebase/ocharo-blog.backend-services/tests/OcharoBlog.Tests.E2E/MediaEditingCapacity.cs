@@ -13,10 +13,10 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using OcharoBlog.Api.Access;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Infrastructure.Blog;
-using WoW.Two.Sdk.Beta.Be.Http.Auth.OAuth2;
-using WoW.Two.Sdk.Beta.Be.Identity.Bff;
-using WoW.Two.Sdk.Beta.Be.Identity.Signals;
-using WoW.Two.Sdk.Beta.Be.Identity.Testing;
+using WoD.Sdk.Beta.Be.Http.Auth.OAuth2;
+using WoD.Sdk.Beta.Be.Identity.Bff;
+using WoD.Sdk.Beta.Be.Identity.Signals;
+using WoD.Sdk.Beta.Be.Identity.Testing;
 using static OcharoBlog.Tests.Support.EditorialSignIn;
 using Xunit;
 

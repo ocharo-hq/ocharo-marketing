@@ -2,12 +2,13 @@
 import { trackUnsavedWork } from '@ocharomarketing/connect/UnsavedWork';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import SelectPickerTrigger from '../../common/PickerTrigger.vue';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { ArrowLeft, CalendarPlus, Check, Download, RotateCcw, Sparkles } from 'lucide-vue-next';
 
-import { downloadBlob } from '@wow-two-beta/fe/foundation/files';
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+import { TemporalCodecs } from '@wod-sdk-beta/fe/foundation/datetime';
+import { downloadBlob } from '@wod-sdk-beta/fe/foundation/files';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import {
   DateTimeInput,
   NumberInput,
@@ -18,7 +19,7 @@ import {
   TextAreaInput,
   TextInput,
   type DateTimeInputProps,
-} from '@wow-two-beta/fe/presentation/forms';
+} from '@wod-sdk-beta/fe/presentation/forms';
 import {
   Modal,
   ModalContent,
@@ -26,8 +27,8 @@ import {
   ModalFooter,
   ModalHeader,
   ModalTitle,
-} from '@wow-two-beta/fe/presentation/overlays';
-import { useNavigationBlocker } from '@wow-two-beta/fe/router';
+} from '@wod-sdk-beta/fe/presentation/overlays';
+import { useNavigationBlocker } from '@wod-sdk-beta/fe/router';
 
 import { useMarketingWorkspace } from '../../../application/common';
 import { MarketingExtensions, type DraftModel, type GenerationJobModel } from '../../../domain/marketing';
@@ -73,6 +74,15 @@ const renderedSignature = ref('');
 const scheduleOpen = ref(false);
 const scheduleTime = ref<DateTimeInputProps['modelValue']>(null);
 const scheduleChannel = ref('instagram');
+/** The time input keeps refused text while its model is unchanged. Passing the model through another value and back
+ * redisplays the kept time in the same input, so focus and a click on the calendar button survive. */
+async function redisplayScheduleTime() {
+  const kept = scheduleTime.value;
+  const other = TemporalCodecs.plainDate.decode('2000-01-01');
+  scheduleTime.value = kept || !other.ok ? null : other.value.toPlainDateTime();
+  await nextTick();
+  scheduleTime.value = kept;
+}
 const suggestion = ref<string | null>(null);
 const previousCaption = ref<string | null>(null);
 /** Reviewed image wording is offered explicitly, never inserted or approved automatically. */
@@ -677,6 +687,7 @@ function toggleChannel(channel: string) {
             v-model="scheduleTime"
             :placeholder="ui('Choose a date and time')"
             :aria-label="ui('Date and time')"
+            @invalid="redisplayScheduleTime"
           /><SelectPicker
             v-model="scheduleChannel"
             :options="['instagram', 'telegram', 'whatsapp', 'x'].map((id) => ({ itemKey: id, value: id, label: id }))"

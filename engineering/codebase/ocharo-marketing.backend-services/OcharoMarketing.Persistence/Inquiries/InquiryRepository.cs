@@ -3,7 +3,7 @@ using OcharoMarketing.Application.Core;
 using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Inquiries;
 using OcharoMarketing.Domain.Core.Entities;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 namespace OcharoMarketing.Persistence.Inquiries;
 
 /// <summary>One durable metadata row per inquiry; optimistic atomic updates.</summary>

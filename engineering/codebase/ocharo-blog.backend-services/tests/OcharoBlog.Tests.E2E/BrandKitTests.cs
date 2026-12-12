@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
 using OcharoBlog.Infrastructure.Blog;
-using WoW.Two.Sdk.Beta.Be.Files.Store;
+using WoD.Sdk.Beta.Be.Files.Store;
 
 namespace OcharoBlog.Tests.E2E;
 

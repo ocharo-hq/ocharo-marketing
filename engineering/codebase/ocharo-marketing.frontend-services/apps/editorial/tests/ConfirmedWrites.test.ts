@@ -1,7 +1,7 @@
 import { effectScope } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResultExtensions } from '@wow-two-beta/fe/foundation/results';
-import { ApiFailureFactory } from '@wow-two-beta/fe/foundation/http';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
+import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import { blogApi } from '../src/integration/blog';
 import { useArticleEditor } from '../src/application/blog/UseArticleEditor';
 import { useSiteAdmin } from '../src/application/blog/UseSiteAdmin';

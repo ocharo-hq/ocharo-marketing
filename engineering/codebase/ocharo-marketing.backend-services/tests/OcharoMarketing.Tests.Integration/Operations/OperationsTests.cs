@@ -19,11 +19,11 @@ using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Persistence.Deliveries.Repositories;
 using OcharoMarketing.Persistence.Operations.Repositories;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using OcharoMarketing.Infrastructure.Automation;
 using OcharoMarketing.Infrastructure.Providers;
 using OcharoMarketing.Persistence;
-using WoW.Two.Sdk.Beta.Be.Storage.FileSystem;
+using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Operations;

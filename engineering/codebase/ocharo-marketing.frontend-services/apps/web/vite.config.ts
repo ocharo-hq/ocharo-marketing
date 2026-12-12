@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 import mkcert from 'vite-plugin-mkcert';
-import { colorModeScript } from '@wow-two-beta/fe/foundation/primitives';
+import { colorModeScript } from '@wod-sdk-beta/fe/foundation/primitives';
 import { ThemeStorageKey } from './src/bootstrap/theme';
 
 /** Serves and emits `/theme.js`: the SDK's pre-paint colour script, so a dark Marketing never flashes light first. */

@@ -2,8 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Application.Deliveries.Commands;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Deliveries.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Deliveries.Controllers;
 

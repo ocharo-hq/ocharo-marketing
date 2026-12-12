@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { colorModeScript } from '@wow-two-beta/fe/foundation/primitives';
+import { colorModeScript } from '@wod-sdk-beta/fe/foundation/primitives';
 import { ThemeStorageKey as MarketingThemeKey } from '../src/bootstrap/theme';
 import { ThemeStorageKey as EditorialThemeKey } from '../../editorial/src/bootstrap/theme';
 

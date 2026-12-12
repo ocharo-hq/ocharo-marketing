@@ -5,7 +5,7 @@ using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Foundation.Results;
 
 namespace OcharoBlog.Application.Blog.Site;
 
@@ -59,7 +59,7 @@ public sealed class SiteService(IBlogRepository repository, TopicService topics,
     /// <summary>
     /// The published brand kit wins over the blog's own logo and links. Its logo enters the blog's media index under
     /// the
-    /// same SHA-256, so live pages and the static export share one path: on WoW2 Files as a reference to Brand's own
+    /// same SHA-256, so live pages and the static export share one path: on WoD Files as a reference to Brand's own
     /// file, otherwise as a copy of its bytes. An unreachable Brand service keeps the settings.
     /// </summary>
     private async Task<SiteSettings> BrandedAsync(SiteSettings site, BrandSnapshot? snapshot, CancellationToken ct)

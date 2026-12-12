@@ -4,7 +4,7 @@ using AwesomeAssertions;
 using OcharoMarketing.Application.Assets.Models;
 using OcharoMarketing.Application.Assets.Services;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using OcharoMarketing.Application.Providers;
 using OcharoMarketing.Application.Scanning;
 using OcharoMarketing.Domain.Scanning;

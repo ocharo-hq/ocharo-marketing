@@ -1,8 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideLocale } from '@wow-two-beta/fe/foundation/i18n';
-import { AccountMenu } from '@wow-two-beta/fe/presentation/nav';
+import { provideLocale } from '@wod-sdk-beta/fe/foundation/i18n';
+import { AccountMenu } from '@wod-sdk-beta/fe/presentation/nav';
 import {
   initializeUiLocale,
   interfaceLanguages,

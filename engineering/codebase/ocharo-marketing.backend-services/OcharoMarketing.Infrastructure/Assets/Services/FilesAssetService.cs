@@ -7,18 +7,18 @@ using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Domain.Assets.Entities;
 using OcharoMarketing.Infrastructure.Core;
-using WoW.Two.Sdk.Beta.Be.Files;
-using WoW.Two.Sdk.Beta.Be.Files.References;
-using WoW.Two.Sdk.Beta.Be.Files.Store;
-using WoW.Two.Sdk.Beta.Be.Files.Uploads;
-using WoW.Two.Sdk.Beta.Be.Files.Urls;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Storage.Core;
+using WoD.Sdk.Beta.Be.Files;
+using WoD.Sdk.Beta.Be.Files.References;
+using WoD.Sdk.Beta.Be.Files.Store;
+using WoD.Sdk.Beta.Be.Files.Uploads;
+using WoD.Sdk.Beta.Be.Files.Urls;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Storage.Core;
 
 namespace OcharoMarketing.Infrastructure.Assets.Services;
 
-/// <summary>The names Marketing's files carry in WoW2 Files, the same the migration manifest gives the files it
+/// <summary>The names Marketing's files carry in WoD Files, the same the migration manifest gives the files it
 /// moves.</summary>
 public static class MarketingFiles
 {
@@ -36,7 +36,7 @@ public static class MarketingFiles
     public const string ExportReference = "marketing.export";
 }
 
-/// <summary>Stores assets in WoW2 Files once per SHA-256, links the asset route to them for
+/// <summary>Stores assets in WoD Files once per SHA-256, links the asset route to them for
 /// <see cref="AssetContent.LinkLifetime"/>, reads their bytes back for server-side work, and keeps each approved
 /// revision's
 /// export ZIP there as a private file. An asset or export made before Files reads from the local blob folder through
@@ -161,10 +161,10 @@ public sealed class FilesAssetService(
     private static AppException Refusal(AppError error) => error.Type switch
     {
         AppErrorType.Validation => new AppException(MarketingErrors.Invalid(error.Message)),
-        AppErrorType.NotFound => new AppException(MarketingErrors.NotFound("The file is gone from WoW2 Files.")),
+        AppErrorType.NotFound => new AppException(MarketingErrors.NotFound("The file is gone from WoD Files.")),
         AppErrorType.ExternalUnavailable =>
-            new AppException(MarketingErrors.Unavailable("WoW2 Files is unavailable; try again shortly.")),
-        _ => new AppException(MarketingErrors.Refused($"WoW2 Files refused the call: {error.Message}")),
+            new AppException(MarketingErrors.Unavailable("WoD Files is unavailable; try again shortly.")),
+        _ => new AppException(MarketingErrors.Refused($"WoD Files refused the call: {error.Message}")),
     };
 
     /// <summary>Parses a recorded file id; none for a record made before Files.</summary>
@@ -255,7 +255,7 @@ public sealed class FilesAssetBackfill(
             if (page is Result<FilePage>.Failure failure)
             {
                 logger.LogWarning(
-                    "Marketing's file ids stay unfilled: WoW2 Files answered {Type}: {Message}",
+                    "Marketing's file ids stay unfilled: WoD Files answered {Type}: {Message}",
                     failure.Error.Type,
                     failure.Error.Message);
                 return;
@@ -292,7 +292,7 @@ public sealed class FilesAssetBackfill(
 
         if (filled > 0 || assets.Count > 0 || exports.Count > 0)
             logger.LogInformation(
-                "Marketing filled {Filled} file ids from WoW2 Files; {Assets} asset hashes and {Exports} "
+                "Marketing filled {Filled} file ids from WoD Files; {Assets} asset hashes and {Exports} "
                     + "export hashes still read from the local blob folder.",
                 filled, assets.Count, exports.Count);
     }

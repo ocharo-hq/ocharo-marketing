@@ -7,9 +7,9 @@ using OcharoBlog.Application.Blog;
 using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Services;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Identity.Core.Organizations;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Identity.Core.Organizations;
 
 namespace OcharoBlog.Infrastructure.Blog;
 

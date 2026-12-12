@@ -11,7 +11,7 @@ using OcharoBlog.Application.Blog;
 using OcharoBlog.Domain.Blog;
 using OcharoBlog.Infrastructure.Blog;
 using OcharoBlog.Persistence;
-using WoW.Two.Sdk.Beta.Be.Meta;
+using WoD.Sdk.Beta.Be.Meta;
 
 namespace OcharoBlog.Tests.E2E;
 

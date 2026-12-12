@@ -1,5 +1,5 @@
-import { ApiFailureFactory, type ApiFailure } from '@wow-two-beta/fe/foundation/http';
-import { ResultExtensions, type Result } from '@wow-two-beta/fe/foundation/results';
+import { ApiFailureFactory, type ApiFailure } from '@wod-sdk-beta/fe/foundation/http';
+import { ResultExtensions, type Result } from '@wod-sdk-beta/fe/foundation/results';
 
 /** @internal Marks a wire value a rule refused. */
 const Invalid = Symbol('invalid');

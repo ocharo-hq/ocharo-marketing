@@ -1,10 +1,10 @@
 using OcharoBlog.Application.Blog.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Web.ErrorMapping;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Web.ErrorMapping;
 
 namespace OcharoBlog.Api.Blog.Errors;
 
-/// <summary>Maps an application error to its HTTP status: a call WoW2 Files refused to 502 and a dependency Editorial
+/// <summary>Maps an application error to its HTTP status: a call WoD Files refused to 502 and a dependency Editorial
 /// needs as unavailable to 503, both under the <c>Unexpected</c> code the API has always given them; every other error
 /// by the be sdk's defaults.</summary>
 public sealed class BlogErrorHttpStatusCodeMapper : IErrorHttpStatusCodeMapper

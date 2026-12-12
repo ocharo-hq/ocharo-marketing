@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 using OcharoBlog.Application.Blog;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Infrastructure.Blog;
-using WoW.Two.Sdk.Beta.Be.Identity.Core.Organizations;
+using WoD.Sdk.Beta.Be.Identity.Core.Organizations;
 using Xunit;
 
 namespace OcharoBlog.Tests.Unit;

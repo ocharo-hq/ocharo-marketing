@@ -6,7 +6,7 @@ import {
   createApiClient,
   rawEnvelope,
   type ResponseEnvelope,
-} from '@wow-two-beta/fe/foundation/http';
+} from '@wod-sdk-beta/fe/foundation/http';
 
 import type {
   ChannelStrategyModel,

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { watch } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
-import { provideLocale } from '@wow-two-beta/fe/foundation/i18n';
-import { ColorModeProvider } from '@wow-two-beta/fe/foundation/primitives';
-import { FeedbackToastHost } from '@wow-two-beta/fe/presentation/feedback';
-import { RouteAnnouncer } from '@wow-two-beta/fe/router';
+import { provideLocale } from '@wod-sdk-beta/fe/foundation/i18n';
+import { ColorModeProvider } from '@wod-sdk-beta/fe/foundation/primitives';
+import { FeedbackToastHost } from '@wod-sdk-beta/fe/presentation/feedback';
+import { RouteAnnouncer } from '@wod-sdk-beta/fe/router';
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 

@@ -1,7 +1,7 @@
 using OcharoMarketing.Application.Scanning;
 using OcharoMarketing.Application.Scanning.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator.Cqrs;
-using WoW.Two.Sdk.Beta.Be.Mediator.Result;
+using WoD.Sdk.Beta.Be.Mediator.Cqrs;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoMarketing.Infrastructure.Scanning.QueryHandlers;
 

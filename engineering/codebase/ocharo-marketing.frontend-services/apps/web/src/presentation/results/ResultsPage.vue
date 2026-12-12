@@ -2,8 +2,8 @@
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed } from 'vue';
 import { ArrowUpRight, BarChart3, Link2 } from 'lucide-vue-next';
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import { useMarketingWorkspace } from '../../application/common';
 import StatusIndicator from '../common/StatusIndicator.vue';
 import ObservedMetricsPanel from './ObservedMetricsPanel.vue';

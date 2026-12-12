@@ -1,8 +1,8 @@
 using OcharoMarketing.Api.Import;
-using WoW.Two.Sdk.Beta.Be.Data;
-using WoW.Two.Sdk.Beta.Be.Identity.Bff;
-using WoW.Two.Sdk.Beta.Be.Meta;
-using WoW.Two.Sdk.Beta.Be.Web.ProblemDetails;
+using WoD.Sdk.Beta.Be.Data;
+using WoD.Sdk.Beta.Be.Identity.Bff;
+using WoD.Sdk.Beta.Be.Meta;
+using WoD.Sdk.Beta.Be.Web.ProblemDetails;
 
 namespace OcharoMarketing.Api.Configurations;
 

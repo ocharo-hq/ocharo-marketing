@@ -1,5 +1,5 @@
 import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
-import type { ImageEditRecipe } from '@wow-two-beta/fe/domain/imageEditing';
+import type { ImageEditRecipe } from '@wod-sdk-beta/fe/domain/imageEditing';
 import type { MediaEditingCapabilities, MediaEditPreview } from '../../domain/blog/MediaEditingModels';
 import { integrationFetch } from '@ocharomarketing/connect';
 import {
@@ -8,8 +8,8 @@ import {
   rawEnvelope,
   type ApiFailure,
   type ResponseEnvelope,
-} from '@wow-two-beta/fe/foundation/http';
-import { ResultExtensions } from '@wow-two-beta/fe/foundation/results';
+} from '@wod-sdk-beta/fe/foundation/http';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
 import type {
   ArticleDetail,
   ArticleInput,

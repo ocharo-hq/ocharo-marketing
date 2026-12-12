@@ -7,8 +7,8 @@ import {
   type ConfigSchema,
   type ConfigSource,
   type InferConfig,
-} from "@wow-two-beta/fe/foundation/config";
-import { AppSwitcherKind, type AppSwitcherItem } from "@wow-two-beta/fe/presentation/nav";
+} from "@wod-sdk-beta/fe/foundation/config";
+import { AppSwitcherKind, type AppSwitcherItem } from "@wod-sdk-beta/fe/presentation/nav";
 import { BookOpen, CalendarDays, Globe, LayoutDashboard, Megaphone, Palette, PenLine, Shirt } from "lucide-vue-next";
 import type { Component } from "vue";
 

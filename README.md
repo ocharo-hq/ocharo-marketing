@@ -23,7 +23,7 @@ Public builds consume a published export: an archive a signed-in editor download
 
 The APIs remain separate local processes: Marketing HTTPS 8276 and Editorial HTTPS 8280. Both sign in through Ocharo's Identity: configure `Identity:Client:*` and the owning `Marketing:OrganizationId` or `Blog:OrganizationId` on each, or startup refuses. A session from another organization gets 403.
 
-Use `pnpm install --frozen-lockfile`, each app's build/test command, and `dotnet test` in each backend root. Local TLS can use an existing trusted pair through `OCHARO_TLS_CERT` and `OCHARO_TLS_KEY`; proxies verify TLS and Node trusts the supplied CA through `NODE_EXTRA_CA_CERTS`. Native trust changes require user action.
+Use `pnpm install --frozen-lockfile`, each app's build/test command, and `dotnet test` in each backend root. The WoD SDKs come from GitHub Packages: set `WOD_PACKAGES_TOKEN` (a `read:packages` token) for every restore, install and image build; each backend's `NuGet.config` and the frontend workspace's `.npmrc` read it. Local TLS can use an existing trusted pair through `OCHARO_TLS_CERT` and `OCHARO_TLS_KEY`; proxies verify TLS and Node trusts the supplied CA through `NODE_EXTRA_CA_CERTS`. Native trust changes require user action.
 
 [Connected build and review guide](engineering/research/previous-work/connected-build.md) records configuration, contracts and verification. [Workspace ownership](../../docs/architecture.md) defines repository boundaries.
 

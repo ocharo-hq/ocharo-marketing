@@ -2,8 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Api.Access;
 using OcharoMarketing.Api.Cards.Models;
 using OcharoMarketing.Application.Cards.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Cards.Controllers;
 

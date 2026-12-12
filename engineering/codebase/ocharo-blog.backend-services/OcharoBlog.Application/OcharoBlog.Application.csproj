@@ -2,7 +2,7 @@
 
   <ItemGroup>
     <!-- Kit: mediator requests (IQuery/ICommand), Result and the AppError catalogue. -->
-    <PackageReference Include="WoW2.Sdk.Beta.Be" />
+    <PackageReference Include="WoD.Sdk.Beta.Be" />
   </ItemGroup>
 
   <ItemGroup>

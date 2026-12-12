@@ -17,11 +17,11 @@ export interface CardPreviewProps {
 <script setup lang="ts">
 import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
 import { useErrorToast } from '@ocharomarketing/connect/Feedback';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue';
 
-import { useResizeObserver } from '@wow-two-beta/fe/foundation/observers';
+import { useResizeObserver } from '@wod-sdk-beta/fe/foundation/observers';
 
 import { useMarketingWorkspace } from '../../application/common';
 const { t: ui } = useUiLocale();

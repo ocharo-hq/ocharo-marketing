@@ -1,4 +1,4 @@
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoBlog.Application.Blog.Errors;
 
@@ -10,7 +10,7 @@ public static class BlogErrors
     /// the <c>Unexpected</c> code the API has always given it.</summary>
     public const string UnavailableKey = "unavailable";
 
-    /// <summary>The metadata key that marks a call WoW2 Files refused for a reason Editorial cannot name: the host
+    /// <summary>The metadata key that marks a call WoD Files refused for a reason Editorial cannot name: the host
     /// answers it 502 under the <c>Unexpected</c> code the API has always given it.</summary>
     public const string FilesRefusedKey = "filesRefused";
 
@@ -22,8 +22,8 @@ public static class BlogErrors
     /// <param name="what">The record, as the editor names it: <c>Story</c>, <c>Revision</c>, <c>Image</c>.</param>
     public static AppError NotFound(string what) => AppErrorFactory.NotFound($"{what} was not found.");
 
-    /// <summary>Creates the error for a stored file whose bytes WoW2 Files no longer holds.</summary>
-    public static AppError FileGone() => AppErrorFactory.NotFound("The file is gone from WoW2 Files.");
+    /// <summary>Creates the error for a stored file whose bytes WoD Files no longer holds.</summary>
+    public static AppError FileGone() => AppErrorFactory.NotFound("The file is gone from WoD Files.");
 
     /// <summary>Creates the error for a change that no longer matches the stored state.</summary>
     /// <param name="message">What changed, as the editor reads it.</param>
@@ -52,7 +52,7 @@ public static class BlogErrors
     /// <param name="message">What is unavailable, as the editor reads it.</param>
     public static AppError Unavailable(string message) => Marked(AppErrorType.Unexpected, message, UnavailableKey);
 
-    /// <summary>Creates the error for a call WoW2 Files refused for a reason Editorial cannot name.</summary>
+    /// <summary>Creates the error for a call WoD Files refused for a reason Editorial cannot name.</summary>
     /// <param name="message">The refusal, as the editor reads it.</param>
     public static AppError FilesRefused(string message) => Marked(AppErrorType.Unexpected, message, FilesRefusedKey);
 

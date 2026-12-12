@@ -2,8 +2,8 @@ using OcharoBlog.Application.Blog.Commands;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
 using OcharoBlog.Infrastructure.Blog.Extensions;
-using WoW.Two.Sdk.Beta.Be.Mediator.Cqrs;
-using WoW.Two.Sdk.Beta.Be.Mediator.Result;
+using WoD.Sdk.Beta.Be.Mediator.Cqrs;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoBlog.Infrastructure.Blog.CommandHandlers;
 

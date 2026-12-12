@@ -1,8 +1,8 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { vi } from 'vitest';
 import { computed, defineComponent, h, ref, type Plugin } from 'vue';
-import { importMetaEnvSource } from '@wow-two-beta/fe/foundation/config';
-import { RouterHistoryMode } from '@wow-two-beta/fe/router';
+import { importMetaEnvSource } from '@wod-sdk-beta/fe/foundation/config';
+import { RouterHistoryMode } from '@wod-sdk-beta/fe/router';
 import { configureIntegration, refreshIntegration } from '@ocharomarketing/connect';
 import { loadOcharoApps, ocharoAppsPlugin } from '@ocharomarketing/connect/OcharoAppsConfig';
 

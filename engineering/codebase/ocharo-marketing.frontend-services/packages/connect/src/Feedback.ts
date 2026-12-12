@@ -4,7 +4,7 @@ import {
   feedbackSessionExpiry,
   NoticeTone,
   SessionExpiredNotice,
-} from "@wow-two-beta/fe/feedback";
+} from "@wod-sdk-beta/fe/feedback";
 import { useUiLocale } from "./UseUiLocale";
 
 /** The app's one feedback stream; each app bundle owns its own instance of this module. */

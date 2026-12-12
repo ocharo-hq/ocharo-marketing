@@ -7,9 +7,9 @@ using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Posts.Commands;
 using OcharoMarketing.Application.Posts.Models;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Mediator.Cqrs;
-using WoW.Two.Sdk.Beta.Be.Mediator.Result;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Mediator.Cqrs;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoMarketing.Infrastructure.Posts.CommandHandlers;
 

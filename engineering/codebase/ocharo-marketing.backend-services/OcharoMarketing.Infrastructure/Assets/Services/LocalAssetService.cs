@@ -7,14 +7,14 @@ using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Domain.Assets.Entities;
 using OcharoMarketing.Infrastructure.Core;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Storage.Core;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Storage.Core;
 
 namespace OcharoMarketing.Infrastructure.Assets.Services;
 
 /// <summary>Stores private immutable raster assets and exports an approved draft snapshot in the local blob folder. It
 /// serves
-/// a run with no WoW2 Files (<c>Files:BaseUrl</c> unset), and <see cref="FilesAssetService"/> reads through it the
+/// a run with no WoD Files (<c>Files:BaseUrl</c> unset), and <see cref="FilesAssetService"/> reads through it the
 /// assets and
 /// exports made before Files until the migration fills their ids.</summary>
 public sealed class LocalAssetService(
@@ -66,7 +66,7 @@ public sealed class LocalAssetService(
         if (string.IsNullOrEmpty(record.BlobPath))
             throw new AppException(
                 MarketingErrors.Conflict(
-                    "The stored asset bytes are unavailable: they live in WoW2 Files, which this run does not use."));
+                    "The stored asset bytes are unavailable: they live in WoD Files, which this run does not use."));
         await using var stream = await blobs.OpenReadAsync(record.BlobPath, ct)
             ?? throw new AppException(MarketingErrors.Conflict("The stored asset bytes are unavailable."));
         using var output = new MemoryStream();

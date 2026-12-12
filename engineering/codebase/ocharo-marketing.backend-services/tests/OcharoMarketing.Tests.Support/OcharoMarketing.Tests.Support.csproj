@@ -7,8 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="WoW2.Sdk.Beta.Be.Testing" />
-    <PackageReference Include="WoW2.Sdk.Beta.Be.Testing.Data" />
+    <PackageReference Include="WoD.Sdk.Beta.Be.Testing" />
+    <PackageReference Include="WoD.Sdk.Beta.Be.Testing.Data" />
     <PackageReference Include="xunit" />
   </ItemGroup>
 

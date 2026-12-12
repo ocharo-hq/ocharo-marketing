@@ -12,7 +12,7 @@
 | Named responsive web catalogues | shipped v0.1 | [features](../../product/features/features.md) |
 | Operator languages | shipped v0.1 | [features](../../product/features/features.md) |
 | Ocharo suite frame and app links | shipped v0.1 | [features](../../product/features/features.md) |
-| File storage in WoW2 Files | shipped v0.1 | — |
+| File storage in WoD Files | shipped v0.1 | — |
 
 ## Specced next
 
@@ -57,14 +57,14 @@ Each is a fix for the SDK, not a product workaround; the narrow product adapter 
 |---|---|---|
 | A removed person's queued publication | `product` | Editorial's `ScheduledPublishingWorker` and Marketing's `PublicationWorker` record no person, so a removed person's scheduled story or plan still publishes. Decide whether a removal withdraws them before live publishing turns on. |
 | Local containers boot alone | `fix` | `deployment/docker-compose.yml` and `deployment/blog/docker-compose.yml` set no `Identity:Client:*` or organization id, and run no PostgreSQL with Identity's set. |
-| SDK BFF session strategy | `engineering` | `@wow-two-beta/fe` 0.0.38+ ships a BFF session strategy that may replace the hand-rolled `packages/connect/src/session.ts`; check it covers CSRF, the identity-change rule and return paths ([architecture](../architecture/architecture.md#sign-in-and-session-expiry)). |
+| SDK BFF session strategy | `engineering` | `@wod-sdk-beta/fe` 0.0.38+ ships a BFF session strategy that may replace the hand-rolled `packages/connect/src/session.ts`; check it covers CSRF, the identity-change rule and return paths ([architecture](../architecture/architecture.md#sign-in-and-session-expiry)). |
 | Blog's `config check` reads Identity keys while building | `fix` | A missing `Identity:Client:Authority` or `Identity:Resource:Uri` crashes the verb instead of reporting a finding, because `AddAccess` reads them at registration; validate them as settings instead. |
 | Public writes inside the BFF | `engineering` | Each host branches `/api/public/*` around `UseIdentityBff`, whose antiforgery check refuses a signed-in visitor's form; an SDK exemption for public writes replaces the branch. |
 | Page headings carry the navigation label | `fix` | Pages keep editorial headlines ("Each channel's purpose") as `<h1>`; align with the shell convention when the pages are next reworked. |
 
 ## Convention sweep
 
-WoW2 convention breaks found on 2026-11-09, grouped by theme; the top row is the next to pull. Each id is a row of the [sweep](../research/convention-sweep.md).
+WoD convention breaks found on 2026-11-09, grouped by theme; the top row is the next to pull. Each id is a row of the [sweep](../research/convention-sweep.md).
 
 | Item | Type | Notes |
 |---|---|---|

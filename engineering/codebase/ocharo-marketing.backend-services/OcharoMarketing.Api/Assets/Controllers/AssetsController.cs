@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Application.Assets.Commands;
 using OcharoMarketing.Application.Assets.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Assets.Controllers;
 
@@ -11,7 +11,7 @@ namespace OcharoMarketing.Api.Assets.Controllers;
 [Route("api/marketing")]
 public sealed class AssetsController(ISender sender) : ControllerBase
 {
-    /// <summary>Serves an asset to a member: a redirect to a short-lived WoW2 Files link, or the local bytes of an
+    /// <summary>Serves an asset to a member: a redirect to a short-lived WoD Files link, or the local bytes of an
     /// asset
     /// stored before Files. The access middleware decides each request and the HTTP boundary keeps every API answer
     /// <c>no-store</c>, so a redirect is asked again each time.</summary>

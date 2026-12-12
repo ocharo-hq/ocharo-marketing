@@ -7,7 +7,7 @@ using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Deliveries.Repositories;
 using OcharoMarketing.Application.Generations.Services;
 using OcharoMarketing.Application.Providers;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Deliveries.Services;
 

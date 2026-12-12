@@ -10,8 +10,8 @@ using OcharoMarketing.Domain.Core.Entities;
 using OcharoMarketing.Infrastructure.Inquiries.CommandHandlers;
 using OcharoMarketing.Persistence.Inquiries;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Mediator.Result;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 using Xunit;
 namespace OcharoMarketing.Tests.Integration.Inquiries;
 public sealed class InquiryFollowUpTests:IAsyncLifetime

@@ -7,7 +7,7 @@ using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Providers;
 using OcharoMarketing.Application.Scanning;
 using OcharoMarketing.Domain.Scanning;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Scanning;
 

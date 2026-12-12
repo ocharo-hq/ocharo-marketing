@@ -2,9 +2,10 @@ import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { flushPromises, mount } from '@vue/test-utils';
 import { shallowRef, ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiFailureFactory } from '@wow-two-beta/fe/foundation/http';
-import { ResultExtensions } from '@wow-two-beta/fe/foundation/results';
-import { createAppRouter, RouterHistoryMode } from '@wow-two-beta/fe/router';
+import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
+import { DateTimeInput } from '@wod-sdk-beta/fe/presentation/forms';
+import { createAppRouter, RouterHistoryMode } from '@wod-sdk-beta/fe/router';
 import { MarketingWorkspaceKey, type MarketingWorkspace } from '../src/application/common';
 import type { DraftModel, WorkspaceModel } from '../src/domain/marketing';
 import PostComposerPage from '../src/presentation/posts/pages/PostComposerPage.vue';
@@ -326,6 +327,50 @@ describe('post composer output ownership', () => {
     await wrapper.get('input[aria-label="Qo‘shimcha satr"]').setValue('New line');
     expect(wrapper.find('img[alt="Postga qo‘shilgan tayyor tasvir"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('Saqlanmagan');
+  });
+});
+
+describe('post scheduling time', () => {
+  it('redisplays the chosen time after unreadable text', async () => {
+    const original: DraftModel = {
+      id: 'saved',
+      title: 'Title',
+      productId: 'product',
+      presetId: 't02-bone',
+      locale: 'uz',
+      caption: 'Caption',
+      channels: ['instagram'],
+      mediaIds: ['front'],
+      revision: 1,
+      approvedRevision: 1,
+      status: 'approved',
+      createdAt: '2026-09-27T00:00:00Z',
+      updatedAt: '2026-09-27T00:00:00Z',
+    };
+    const { wrapper } = await render(original);
+    useUiLocale().setUiLocale('en');
+    await flushPromises();
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'To plan')!
+      .trigger('click');
+    await flushPromises();
+    const field = () => wrapper.getComponent(DateTimeInput).get('input[type="text"]');
+    const input = field().element as HTMLInputElement;
+    const type = async (text: string) => {
+      await field().setValue(text);
+      await field().trigger('blur');
+      await flushPromises();
+    };
+    await type('soon');
+    expect(field().element).toBe(input);
+    expect(input.value).toBe('');
+    expect(wrapper.getComponent(DateTimeInput).props('modelValue')).toBeNull();
+    await type('2026-10-01 15:30');
+    await type('soon');
+    expect(field().element).toBe(input);
+    expect(input.value).toBe('2026-10-01 15:30');
+    expect(String(wrapper.getComponent(DateTimeInput).props('modelValue'))).toContain('2026-10-01T15:30');
   });
 });
 

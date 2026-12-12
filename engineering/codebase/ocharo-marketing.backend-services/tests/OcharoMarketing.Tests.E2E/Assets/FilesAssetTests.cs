@@ -17,13 +17,13 @@ using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Infrastructure.Assets.Services;
 using OcharoMarketing.Persistence;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Files.References;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Files.References;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using Xunit;
 
 namespace OcharoMarketing.Tests.E2E.Assets;
 
-/// <summary>Marketing on WoW2 Files (<c>Files:BaseUrl</c> set): assets land in Files once per SHA-256 as app
+/// <summary>Marketing on WoD Files (<c>Files:BaseUrl</c> set): assets land in Files once per SHA-256 as app
 /// <c>marketing</c>, the asset route redirects to a short-lived Files link, server-side reads come back from Files
 /// checked
 /// against their hash, and each approved revision's export ZIP is a private Files file with the same bytes on every
@@ -178,7 +178,7 @@ public sealed class FilesAssetTests : IAsyncDisposable
         await Scope(local)
             .GetRequiredService<IAssetService>()
             .SaveAsync(Png(5), "front.png", "Test front", "front", default, "front");
-        var files = new TestFiles { Outage = AppErrorFactory.ExternalUnavailable("WoW2 Files is down.") };
+        var files = new TestFiles { Outage = AppErrorFactory.ExternalUnavailable("WoD Files is down.") };
         var services = await ServicesAsync(files);
 
         var refused = (await FluentActions.Awaiting(() =>

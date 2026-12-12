@@ -173,7 +173,8 @@ describe('Ocharo frame in Marketing', () => {
     expect(sidebar().get('a[href="/posts"]').text()).toBe('Posts3');
 
     await wrapper!.get('button[aria-label="Collapse sidebar"]').trigger('click');
-    expect(sidebar().get('a[href="/posts"]').text()).toBe('Posts');
+    // The rail fades the count and makes it inert; it stays in the DOM.
+    expect(sidebar().get('a[href="/posts"] [inert]').text()).toBe('3');
   });
 
   it('keeps the sidebar rail choice this browser stored, and stores a change under the same key', async () => {

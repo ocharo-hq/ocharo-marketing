@@ -3,7 +3,7 @@ import {
   AppErrorFactory,
   ResultExtensions,
   type Result,
-} from "@wow-two-beta/fe/foundation/results";
+} from "@wod-sdk-beta/fe/foundation/results";
 /**
  * The Ocharo session of a signed-in app, as Ocharo's Identity BFF serves it at `GET /api/identity/session`. Sign-in
  * happens at Identity; the API keeps the tokens and the browser only a secure session cookie. Every unsafe request

@@ -6,11 +6,11 @@
 
   <ItemGroup>
     <!-- Kit: local blob storage (IBlobRepository), mediator handlers and AppResult. -->
-    <PackageReference Include="WoW2.Sdk.Beta.Be" />
+    <PackageReference Include="WoD.Sdk.Beta.Be" />
     <!-- The organization claims the image worker's final write check reads. -->
-    <PackageReference Include="WoW2.Sdk.Beta.Be.Identity.Abstractions" />
-    <!-- WoW2 Files' brokers, behind the media store. -->
-    <PackageReference Include="WoW2.Sdk.Beta.Be.Files.Abstractions" />
+    <PackageReference Include="WoD.Sdk.Beta.Be.Identity.Abstractions" />
+    <!-- WoD Files' brokers, behind the media store. -->
+    <PackageReference Include="WoD.Sdk.Beta.Be.Files.Abstractions" />
     <PackageReference Include="SkiaSharp" />
   </ItemGroup>
 

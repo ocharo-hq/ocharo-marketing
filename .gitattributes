@@ -1,4 +1,4 @@
-# Binaries go through Git LFS (wow-two-ws git convention: decide before the first commit).
+# Binaries go through Git LFS (wod-ws git convention: decide before the first commit).
 # Clone with git-lfs installed, or these files check out as pointer text.
 *.png filter=lfs diff=lfs merge=lfs -text
 *.jpg filter=lfs diff=lfs merge=lfs -text

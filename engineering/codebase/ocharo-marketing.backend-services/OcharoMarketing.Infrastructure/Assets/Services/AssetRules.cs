@@ -8,7 +8,7 @@ using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Domain.Assets.Entities;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Assets.Services;
 
@@ -68,7 +68,7 @@ internal static class AssetRules
     /// <summary>Returns the lowercase hex SHA-256 of the bytes.</summary>
     public static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    /// <summary>The file extension WoW2 Files checks an image's type against.</summary>
+    /// <summary>The file extension WoD Files checks an image's type against.</summary>
     public static string Extension(string contentType) => contentType switch
     {
         "image/png" => "png",
@@ -89,7 +89,7 @@ internal static class AssetRules
     }
 }
 
-/// <summary>Builds an approved draft revision's export ZIP, and names the local blob of one made before WoW2
+/// <summary>Builds an approved draft revision's export ZIP, and names the local blob of one made before WoD
 /// Files.</summary>
 internal static class DraftExports
 {

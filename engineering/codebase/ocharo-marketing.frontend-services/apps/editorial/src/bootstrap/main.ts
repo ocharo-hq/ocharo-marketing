@@ -1,7 +1,7 @@
 import './index.css';
 
 import { createApp } from 'vue';
-import { importMetaEnvSource } from '@wow-two-beta/fe/foundation/config';
+import { importMetaEnvSource } from '@wod-sdk-beta/fe/foundation/config';
 import { configureIntegration, initializeIntegration, subscribeIntegrationExpired } from '@ocharomarketing/connect';
 import { sessionExpiryNotice } from '@ocharomarketing/connect/Feedback';
 import { loadOcharoApps, ocharoAppsPlugin, reportOcharoAppsStartup } from '@ocharomarketing/connect/OcharoAppsConfig';

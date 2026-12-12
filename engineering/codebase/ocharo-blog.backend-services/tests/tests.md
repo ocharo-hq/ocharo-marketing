@@ -10,7 +10,7 @@
 - .NET 10 SDK.
 - Docker: Integration and E2E run PostgreSQL in one Testcontainers container per test run (`BlogDatabase`); Unit needs
   no container.
-- No Identity, WoW2 Files, Desk or network: E2E replaces the BFF sign-in with a header-driven handler (`EditorialSignIn`),
+- No Identity, WoD Files, Desk or network: E2E replaces the BFF sign-in with a header-driven handler (`EditorialSignIn`),
   Files with an in-memory broker (`TestFiles`) and Identity's token endpoint with the SDK's fake issuer.
 - xUnit with AwesomeAssertions; time-dependent paths run on `FakeTimeProvider`. Versions are central in
   `Directory.Packages.props`.

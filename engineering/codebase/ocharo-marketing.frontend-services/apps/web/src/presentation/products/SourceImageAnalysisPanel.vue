@@ -3,8 +3,8 @@ import { useErrorToast } from '@ocharomarketing/connect/Feedback';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { FileSearch, ArrowUpRight, RefreshCw } from 'lucide-vue-next';
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { Guid } from '@wow-two-beta/fe/foundation/identifiers';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { Guid } from '@wod-sdk-beta/fe/foundation/identifiers';
 import {
   CheckboxInput,
   TextAreaInput,
@@ -12,9 +12,9 @@ import {
   SelectPickerContent,
   SelectPickerItem,
   SelectPickerValue,
-} from '@wow-two-beta/fe/presentation/forms';
+} from '@wod-sdk-beta/fe/presentation/forms';
 import SelectPickerTrigger from '../common/PickerTrigger.vue';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import StatusIndicator from '../common/StatusIndicator.vue';
 import { useMarketingWorkspace } from '../../application/common';
 import { MarketingExtensions, type SourceAnalysisModel } from '../../domain/marketing';

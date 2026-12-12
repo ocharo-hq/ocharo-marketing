@@ -11,7 +11,7 @@ using OcharoMarketing.Application.Generations.Services;
 using OcharoMarketing.Infrastructure.Cards.Services;
 using OcharoMarketing.Infrastructure.Import;
 using OcharoMarketing.Infrastructure.Operations.Services;
-using WoW.Two.Sdk.Beta.Be.Jobs.Core.PersonOperations;
+using WoD.Sdk.Beta.Be.Jobs.Core.PersonOperations;
 
 namespace OcharoMarketing.Infrastructure.Generations.BackgroundServices;
 

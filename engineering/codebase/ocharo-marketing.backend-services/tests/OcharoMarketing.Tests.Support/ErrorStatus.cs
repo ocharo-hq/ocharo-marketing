@@ -1,5 +1,5 @@
 using OcharoMarketing.Api.Core.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Tests.Support;
 

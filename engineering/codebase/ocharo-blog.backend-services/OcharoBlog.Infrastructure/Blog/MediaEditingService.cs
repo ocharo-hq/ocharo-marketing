@@ -6,10 +6,10 @@ using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Media.BackgroundRemoval;
-using WoW.Two.Sdk.Beta.Be.Media.Images;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Media.BackgroundRemoval;
+using WoD.Sdk.Beta.Be.Media.Images;
 
 namespace OcharoBlog.Infrastructure.Blog;
 

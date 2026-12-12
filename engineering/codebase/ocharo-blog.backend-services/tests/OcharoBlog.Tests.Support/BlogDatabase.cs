@@ -4,9 +4,9 @@ using Npgsql;
 using OcharoBlog.Api.Configurations;
 using OcharoBlog.Persistence;
 using Testcontainers.PostgreSql;
-using WoW.Two.Sdk.Beta.Be.Data;
-using WoW.Two.Sdk.Beta.Be.Data.Migrations.Bespoke;
-using WoW.Two.Sdk.Beta.Be.Testing.Containers.Postgres;
+using WoD.Sdk.Beta.Be.Data;
+using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
+using WoD.Sdk.Beta.Be.Testing.Containers.Postgres;
 
 namespace OcharoBlog.Tests.Support;
 

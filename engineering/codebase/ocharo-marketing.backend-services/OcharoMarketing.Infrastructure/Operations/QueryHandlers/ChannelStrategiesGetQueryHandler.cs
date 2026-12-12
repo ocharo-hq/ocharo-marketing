@@ -1,8 +1,8 @@
 using OcharoMarketing.Application.Operations.Models;
 using OcharoMarketing.Application.Operations.Queries;
 using OcharoMarketing.Infrastructure.Operations.Services;
-using WoW.Two.Sdk.Beta.Be.Mediator.Cqrs;
-using WoW.Two.Sdk.Beta.Be.Mediator.Result;
+using WoD.Sdk.Beta.Be.Mediator.Cqrs;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoMarketing.Infrastructure.Operations.QueryHandlers;
 

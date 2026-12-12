@@ -2,7 +2,7 @@
 import { trackUnsavedWork } from '@ocharomarketing/connect/UnsavedWork';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed } from 'vue';
-import { useNavigationBlocker } from '@wow-two-beta/fe/router';
+import { useNavigationBlocker } from '@wod-sdk-beta/fe/router';
 import {
   Modal,
   ModalContent,
@@ -10,8 +10,8 @@ import {
   ModalTitle,
   ModalDescription,
   ModalFooter,
-} from '@wow-two-beta/fe/presentation/overlays';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
+} from '@wod-sdk-beta/fe/presentation/overlays';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 const { t: ui } = useUiLocale();
 
 const props = defineProps<{ dirty: boolean }>();

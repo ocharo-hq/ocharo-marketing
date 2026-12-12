@@ -18,14 +18,14 @@ using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
 using OcharoBlog.Infrastructure.Blog;
 using SkiaSharp;
-using WoW.Two.Sdk.Beta.Be.Files.Client;
-using WoW.Two.Sdk.Beta.Be.Files.References;
-using WoW.Two.Sdk.Beta.Be.Files.Store;
-using WoW.Two.Sdk.Beta.Be.Http.Auth.OAuth2TokenExchange;
+using WoD.Sdk.Beta.Be.Files.Client;
+using WoD.Sdk.Beta.Be.Files.References;
+using WoD.Sdk.Beta.Be.Files.Store;
+using WoD.Sdk.Beta.Be.Http.Auth.OAuth2TokenExchange;
 
 namespace OcharoBlog.Tests.E2E;
 
-/// <summary>Editorial on WoW2 Files (<c>Files:BaseUrl</c> set): media land in Files once, the media routes keep their
+/// <summary>Editorial on WoD Files (<c>Files:BaseUrl</c> set): media land in Files once, the media routes keep their
 /// own
 /// public-or-private decision and redirect to a short-lived Files link, edits and static exports read the original from
 /// Files, and an image stored before Files reads its local bytes until the backfill fills its id. Files itself is
@@ -378,7 +378,7 @@ public sealed class FilesMediaTests : IAsyncDisposable
         subject.GetType().Name.Should().Be("BffSubjectTokenSource");
     }
 
-    /// <summary>An Editorial host over this test's database and data folder; <paramref name="files"/> set turns WoW2
+    /// <summary>An Editorial host over this test's database and data folder; <paramref name="files"/> set turns WoD
     /// Files on and stands in for it.</summary>
     private WebApplicationFactory<Program> Host(TestFiles? files, bool seed =
         false, Action<IServiceCollection>? services = null,

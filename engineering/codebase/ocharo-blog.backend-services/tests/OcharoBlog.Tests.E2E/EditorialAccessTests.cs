@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Infrastructure.Blog;
-using WoW.Two.Sdk.Beta.Be.Caching.Postgres;
+using WoD.Sdk.Beta.Be.Caching.Postgres;
 using static OcharoBlog.Tests.Support.EditorialSignIn;
 using Xunit;
 

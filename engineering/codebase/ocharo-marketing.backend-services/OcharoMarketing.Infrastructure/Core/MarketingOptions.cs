@@ -13,7 +13,7 @@ public sealed class MarketingOptions
     /// applies at once.</summary>
     public bool EnableLivePublishing { get; set; }
 
-    /// <summary>The folder holding local blobs stored before WoW2 Files and, until import-sqlite retires it, the SQLite
+    /// <summary>The folder holding local blobs stored before WoD Files and, until import-sqlite retires it, the SQLite
     /// store of an earlier release; relative to the working directory.</summary>
     public string DataDirectory { get; set; } = "App_Data";
 

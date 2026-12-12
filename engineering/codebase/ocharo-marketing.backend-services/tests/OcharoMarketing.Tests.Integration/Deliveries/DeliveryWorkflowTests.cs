@@ -12,7 +12,7 @@ using OcharoMarketing.Infrastructure.Deliveries.Services;
 using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Persistence.Deliveries.Repositories;
 using OcharoMarketing.Tests.Support;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using OcharoMarketing.Application.Providers;
 using OcharoMarketing.Infrastructure.Providers;
 using OcharoMarketing.Persistence;

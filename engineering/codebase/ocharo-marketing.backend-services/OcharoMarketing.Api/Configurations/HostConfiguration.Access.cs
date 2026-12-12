@@ -4,9 +4,9 @@ using Npgsql;
 using OcharoMarketing.Api.Access;
 using OcharoMarketing.Persistence;
 using OcharoMarketing.Persistence.Access;
-using WoW.Two.Sdk.Beta.Be.Caching.Postgres;
-using WoW.Two.Sdk.Beta.Be.Foundation.Options;
-using WoW.Two.Sdk.Beta.Be.Identity.Bff;
+using WoD.Sdk.Beta.Be.Caching.Postgres;
+using WoD.Sdk.Beta.Be.Foundation.Options;
+using WoD.Sdk.Beta.Be.Identity.Bff;
 
 namespace OcharoMarketing.Api.Configurations;
 

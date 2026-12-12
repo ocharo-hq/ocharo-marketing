@@ -12,7 +12,7 @@ using OcharoMarketing.Domain.Core.Entities;
 using OcharoMarketing.Domain.Generations.Entities;
 using OcharoMarketing.Domain.Posts.Entities;
 using OcharoMarketing.Domain.Products.Entities;
-using WoW.Two.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Persistence.Core.Repositories;
 

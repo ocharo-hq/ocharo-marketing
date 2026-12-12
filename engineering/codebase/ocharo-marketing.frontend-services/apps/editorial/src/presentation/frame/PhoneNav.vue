@@ -2,8 +2,8 @@
 import { ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import { Ellipsis, ExternalLink, X } from 'lucide-vue-next';
-import { BottomNavMenu, BottomNavMenuItem } from '@wow-two-beta/fe/presentation/nav';
-import { Modal, ModalContent, ModalTitle } from '@wow-two-beta/fe/presentation/overlays';
+import { BottomNavMenu, BottomNavMenuItem } from '@wod-sdk-beta/fe/presentation/nav';
+import { Modal, ModalContent, ModalTitle } from '@wod-sdk-beta/fe/presentation/overlays';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
 import { EditorialSections, PublicSitePath, type EditorialSection } from '../../domain/shared/EditorialSections';

@@ -4,15 +4,15 @@ using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
-using WoW.Two.Sdk.Beta.Be.Foundation.Results;
-using WoW.Two.Sdk.Beta.Be.Media.BackgroundRemoval;
-using WoW.Two.Sdk.Beta.Be.Media.Images;
-using WoW.Two.Sdk.Beta.Be.Storage.Core;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Media.BackgroundRemoval;
+using WoD.Sdk.Beta.Be.Media.Images;
+using WoD.Sdk.Beta.Be.Storage.Core;
 
 namespace OcharoBlog.Infrastructure.Blog;
 
 /// <summary>Preserves validated original bytes and creates upright alpha-preserving web renditions through the SDK, in
-/// the local blob folder. It serves a run with no WoW2 Files (<c>Files:BaseUrl</c> unset), and
+/// the local blob folder. It serves a run with no WoD Files (<c>Files:BaseUrl</c> unset), and
 /// <see cref="FilesMediaStore"/>
 /// reads through it the files stored before Files until the migration fills their ids.</summary>
 public sealed class MediaStore(
@@ -70,7 +70,7 @@ public sealed class MediaStore(
         CancellationToken ct)=>
         await OpenAsync(sha256,preview,ct) is {Content:{} content} opened?(opened.Record,content):null;
 
-    /// <summary>A run without WoW2 Files has no file to reference, so the caller copies the bytes.</summary>
+    /// <summary>A run without WoD Files has no file to reference, so the caller copies the bytes.</summary>
     public Task<MediaBlobRecord?> ReferenceAsync(string sha256,string fileId,string fileName,CancellationToken ct)=>
         Task.FromResult<MediaBlobRecord?>(null);
 
@@ -95,7 +95,7 @@ public sealed class MediaStore(
 /// <summary>The checks and renditions every stored image gets, whichever store keeps it.</summary>
 internal static class MediaInput
 {
-    /// <summary>The widest web preview: the local store writes it, and WoW2 Files serves it as a variant.</summary>
+    /// <summary>The widest web preview: the local store writes it, and WoD Files serves it as a variant.</summary>
     public const int MaximumPreviewSize = 1400;
 
     /// <summary>Validates an image and, for an edited derivative, its receipt; returns its raster facts and

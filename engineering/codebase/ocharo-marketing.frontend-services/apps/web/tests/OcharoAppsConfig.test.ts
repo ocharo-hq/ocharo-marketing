@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
-import { ConfigError, importMetaEnvSource, staticSource } from '@wow-two-beta/fe/foundation/config';
+import { ConfigError, importMetaEnvSource, staticSource } from '@wod-sdk-beta/fe/foundation/config';
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
 import { ocharoApps } from '@ocharomarketing/connect/OcharoApps';
 import {

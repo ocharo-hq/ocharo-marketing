@@ -3,8 +3,8 @@ using OcharoMarketing.Api.Posts.Models;
 using OcharoMarketing.Application.Posts.Commands;
 using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Application.Posts.Queries;
-using WoW.Two.Sdk.Beta.Be.Mediator;
-using WoW.Two.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
+using WoD.Sdk.Beta.Be.Mediator;
+using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
 namespace OcharoMarketing.Api.Posts.Controllers;
 
@@ -64,7 +64,7 @@ public sealed class DraftsController(ISender sender) : ControllerBase
     }
 
     /// <summary>Downloads an approved revision's ZIP as bytes, never a redirect: the desk reads it with
-    /// <c>fetch()</c>, which a cross-origin redirect to a WoW2 Files link would break, since Files' links answer no
+    /// <c>fetch()</c>, which a cross-origin redirect to a WoD Files link would break, since Files' links answer no
     /// <c>Access-Control-Allow-Origin</c>.</summary>
     [HttpGet("drafts/{id}/export")]
     public async Task<IActionResult> Export(string id, CancellationToken ct)

@@ -1,4 +1,4 @@
-import { createApiClient } from '@wow-two-beta/fe/foundation/http';
+import { createApiClient } from '@wod-sdk-beta/fe/foundation/http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const success = (data: unknown) =>

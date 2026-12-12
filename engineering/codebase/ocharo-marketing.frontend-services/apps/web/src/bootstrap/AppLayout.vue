@@ -2,13 +2,13 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import { CirclePlus, RefreshCw, X } from 'lucide-vue-next';
-import { NoticeTone } from '@wow-two-beta/fe/feedback';
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { useRunningVersion } from '@wow-two-beta/fe/foundation/net';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
-import { AppFrame, type AppFrameAccount, type AppFrameSwitcher } from '@wow-two-beta/fe/presentation/layout';
-import { type AccountMenuVersion } from '@wow-two-beta/fe/presentation/nav';
-import { AppErrorBoundary } from '@wow-two-beta/fe/router';
+import { NoticeTone } from '@wod-sdk-beta/fe/feedback';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { useRunningVersion } from '@wod-sdk-beta/fe/foundation/net';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { AppFrame, type AppFrameAccount, type AppFrameSwitcher } from '@wod-sdk-beta/fe/presentation/layout';
+import { type AccountMenuVersion } from '@wod-sdk-beta/fe/presentation/nav';
+import { AppErrorBoundary } from '@wod-sdk-beta/fe/router';
 import {
   integrationAccess,
   integrationAccount,

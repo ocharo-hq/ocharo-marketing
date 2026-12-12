@@ -3,9 +3,9 @@ import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed, ref } from 'vue';
 import { ArrowUpRight, Plus, Search } from 'lucide-vue-next';
 
-import { Icon } from '@wow-two-beta/fe/foundation/icons';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
-import { TextInput } from '@wow-two-beta/fe/presentation/forms';
+import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { TextInput } from '@wod-sdk-beta/fe/presentation/forms';
 
 import { useMarketingWorkspace } from '../../../application/common';
 import { MarketingExtensions } from '../../../domain/marketing';

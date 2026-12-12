@@ -1,11 +1,15 @@
 # Local packaging reference; Wheelhouse deploys the image from deploy.yml instead. The container needs Identity:Client:*
 # and Marketing:OrganizationId, which this file does not set, and an explicit profile keeps ordinary compose startup from
 # launching it. SQLite and private blobs share the named volume.
+# The build restores from GitHub Packages: set WOD_PACKAGES_TOKEN first; it reaches the image build as the BuildKit
+# secret wod_packages_token and stays out of every layer.
 services:
   ocharomarketing:
     build:
       context: ../codebase
       dockerfile: ../deployment/Dockerfile
+      secrets:
+        - wod_packages_token
     image: ocharomarketing
     container_name: ocharomarketing
     profiles: ["future-host"]
@@ -14,6 +18,10 @@ services:
       - "127.0.0.1:8277:8080"
     volumes:
       - ocharomarketing-data:/data
+
+secrets:
+  wod_packages_token:
+    environment: WOD_PACKAGES_TOKEN
 
 volumes:
   ocharomarketing-data:

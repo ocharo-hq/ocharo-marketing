@@ -4,7 +4,7 @@
 
 ## Boundary
 
-The user requested reusable wow-two components and brokers, extracted after the app proves them. Current work keeps these boundaries product-local and separate. Nothing here claims a published SDK package. Version-track completion/review precedes extraction, and a full capability vector inventory follows the first consumer slice.
+The user requested reusable WoD components and brokers, extracted after the app proves them. Current work keeps these boundaries product-local and separate. Nothing here claims a published SDK package. Version-track completion/review precedes extraction, and a full capability vector inventory follows the first consumer slice.
 
 | Candidate | Reusable scope | Product-owned scope | Extraction evidence |
 |---|---|---|---|
@@ -25,7 +25,7 @@ SDK extraction must include public exports, documentation, contract tests, depen
 
 ## Published UI compatibility gaps found by this consumer
 
-The frontend currently uses thin local wrappers around published `@wow-two-beta/fe` 0.0.32 components. `ActionButton` re-exports the SDK `Button` unchanged. Two declaration gaps remain under strict Vue templates, re-checked against 0.0.32 on 2026-10-21: `FilePickerProps` omits the native `accept` attribute (`MediaPicker`), and `SelectPickerTriggerProps` omits `aria-label` (`PickerTrigger`). Record these as SDK declaration fixes during extraction ([backlog](../planning/backlog.md#sdk-gaps)); do not mistake a local wrapper for a published SDK upgrade. Consumer acceptance must include strict Vue typechecking, keyboard activation and disabled-state behavior.
+The frontend currently uses thin local wrappers around published `@wod-sdk-beta/fe` components. `ActionButton` re-exports the SDK `Button` unchanged. Two declaration gaps remain under strict Vue templates, re-checked against 0.0.32 on 2026-10-21: `FilePickerProps` omits the native `accept` attribute (`MediaPicker`), and `SelectPickerTriggerProps` omits `aria-label` (`PickerTrigger`). Record these as SDK declaration fixes during extraction ([backlog](../planning/backlog.md#sdk-gaps)); do not mistake a local wrapper for a published SDK upgrade. Consumer acceptance must include strict Vue typechecking, keyboard activation and disabled-state behavior.
 
 ## Added consumer evidence
 

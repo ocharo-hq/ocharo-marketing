@@ -5,8 +5,8 @@ import { useErrorToast } from '@ocharomarketing/connect/Feedback';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { integrationFetch } from '@ocharomarketing/connect';
-import { Button } from '@wow-two-beta/fe/presentation/actions';
-import { SkeletonState } from '@wow-two-beta/fe/presentation/feedback';
+import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { SkeletonState } from '@wod-sdk-beta/fe/presentation/feedback';
 import OperationsUnsavedGuard from '../common/OperationsUnsavedGuard.vue';
 const { t: ui, formatWhen } = useUiLocale();
 

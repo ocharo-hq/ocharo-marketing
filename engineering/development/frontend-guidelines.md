@@ -44,7 +44,7 @@ Both operator apps wear the suite frame ([architecture](../architecture/architec
   use theme tokens so both colour modes stay legible.
 - Glass is `theme-ocharo`'s: `AppShellHeader`, `AppShellSidebar` and the phone bar's `BottomNavMenu` take
   `variant="glass"` (a bare `surface-glass` class loses its fill to the bar's default), menus, popovers and the
-  phone sheet `variant="glass-menu"`, other markup `surface-glass`, `surface-glass-side` or `surface-glass-menu` with
+  phone sheet `variant="glass-menu"`, other markup `surface-glass`, `surface-glass-side` or `surface-glass-menu` (add `surface-blur` to blur) with
   `border-glass-edge` and `shadow-(--glass-shadow)` / `shadow-(--glass-menu-shadow)`. Never copy glass values.
 - Only the main region scrolls. Bars that must stay in reach use `sticky` inside the region, never `fixed` offsets tied
   to the sidebar width.
@@ -52,6 +52,8 @@ Both operator apps wear the suite frame ([architecture](../architecture/architec
 ## Commands
 
 Run from the frontend root:
+
+`@wod-sdk-beta/*` installs from GitHub Packages: set `WOD_PACKAGES_TOKEN` (a `read:packages` token) first; `.npmrc` reads it.
 
 ```sh
 nvm use

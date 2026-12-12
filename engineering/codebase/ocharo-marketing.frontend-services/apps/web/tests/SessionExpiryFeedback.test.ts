@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NoticeTone } from '@wow-two-beta/fe/feedback';
+import { NoticeTone } from '@wod-sdk-beta/fe/feedback';
 import { requestFailureMessage } from '../../../packages/connect/src/RequestFeedback';
 import { useUiLocale } from '../../../packages/connect/src/UseUiLocale';
 import { feedbackBus, sessionExpiryNotice } from '@ocharomarketing/connect/Feedback';
