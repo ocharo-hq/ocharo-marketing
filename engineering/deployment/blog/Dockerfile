@@ -2,7 +2,8 @@
 
 # The `blog` service of deploy.yml: the Editorial API, its public renderer and the /studio/ editor. The renderer is
 # public; the editor signs in through Ocharo's Identity. State, sessions and the Data Protection key ring live in
-# PostgreSQL (schemas `blog`, `blog_cache`); /data keeps the SQLite store until `import-sqlite` retires it.
+# PostgreSQL (schemas `blog`, `blog_cache`); /data keeps the SQLite store `import-sqlite` reads once and the blobs
+# stored before WoD Files.
 #
 # Multi-stage build: ONE image serving the .NET API + the Editorial SPA. The build context MUST be
 # engineering/codebase/, which holds BOTH ocharo-blog.backend-services and ocharo-marketing.frontend-services, whose
@@ -15,8 +16,7 @@
 #   WOD_PACKAGES_TOKEN=... docker buildx build --secret id=wod_packages_token,env=WOD_PACKAGES_TOKEN \
 #     -f engineering/deployment/blog/Dockerfile -t ocharoblog engineering/codebase
 #
-#   docker run -d --name ocharoblog -p 127.0.0.1:8281:8080 -v ocharoblog-data:/data ocharoblog
-#
+# A bare `docker run` does not boot: the host needs the target's PostgreSQL and Identity settings.
 
 # ---- Stage 1: build the Vue workspace ----
 FROM node:24.11.0-alpine AS spa
@@ -37,6 +37,8 @@ COPY ocharo-blog.backend-services/ ./
 # the built SPA lands in wwwroot so `dotnet publish` bundles it into the output.
 COPY --from=spa /spa/apps/editorial/dist ./OcharoBlog.Api/wwwroot/studio
 # The publish restores, so it takes the secret (WoD.* comes from GitHub Packages).
+# VCS_REF is the commit the publish workflow builds; Directory.Build.props appends it to the version.
+ARG VCS_REF
 RUN --mount=type=secret,id=wod_packages_token,env=WOD_PACKAGES_TOKEN \
     dotnet publish OcharoBlog.Api/OcharoBlog.Api.csproj -c Release -o /app -p:BuildSpa=false -p:Version=${APP_VERSION}
 

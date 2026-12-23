@@ -1,13 +1,15 @@
 <Project>
 
   <!--
-    Solution-wide build defaults for every OcharoBlog.* project (Clean Architecture, .NET 10).
+    Solution-wide build defaults for every OcharoBlog.* project (Clean Architecture, .NET 11).
     Per-project .csproj files stay minimal: they declare only references, not these settings.
   -->
   <PropertyGroup>
     <Version Condition="'$(APP_VERSION)' != '' and '$(APP_VERSION)' != 'dev'">$(APP_VERSION)</Version>
     <Version Condition="'$(Version)' == ''">0.0.0</Version>
     <InformationalVersion Condition="'$(Version)' == '0.0.0'">dev</InformationalVersion>
+    <SourceRevisionId Condition="'$(VCS_REF)' != ''">$(VCS_REF)</SourceRevisionId>
+    <IncludeSourceRevisionInInformationalVersion>true</IncludeSourceRevisionInInformationalVersion>
     <FrontendAppVersion Condition="'$(Version)' != '0.0.0'">$(Version)</FrontendAppVersion>
     <FrontendAppVersion Condition="'$(FrontendAppVersion)' == ''">dev</FrontendAppVersion>
     <TargetFramework>net11.0</TargetFramework>

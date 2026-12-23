@@ -2,6 +2,7 @@
 # wod-platform.pipelines (current → plan → ci → publish):
 #   main          → release vX.Y.Z (X.Y from the newest version-track folder), bundle on the GitHub release
 #   other branches → candidate sha-<commit>, bundle as an Actions artifact
+#   renovate/**   → ci only; Renovate fast-forwards main once it passes
 #   workflow_dispatch → a candidate for one commit that has no build yet (Wheelhouse's Build action)
 #   pull request  → ci only
 # Images: ghcr.io/ocharo-hq/ocharo-marketing/{marketing,blog}, one per service in engineering/deployment/deploy.yml;
@@ -13,7 +14,7 @@ name: publish-docker-image
 
 on:
   push:
-    branches: ['**', '!renovate/**']
+    branches: ['**']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -64,7 +65,13 @@ jobs:
           "run": ["pnpm install --frozen-lockfile",
                   "python3 ../../scripts/check-public-artifact.py atlas wear blog catalogue"],
           "paths": ["engineering/codebase/ocharo-marketing.frontend-services/**",
-                    "engineering/scripts/check-public-artifact.py"]},
+                    "engineering/scripts/check-public-artifact.py",
+                    "engineering/codebase/ocharo-blog.backend-services/OcharoBlog.Application/Blog/Site/Theme/publications.js",
+                    "engineering/codebase/ocharo-blog.backend-services/tests/publications.test.mjs"]},
+         {"name": "Deployment descriptor", "python": "3.12", "pip": "pyyaml", "pipelines": true, "timeout": 5,
+          "run": ["python \"$PIPELINES_DIR/generator/release.py\" validate --repo .",
+                  "python -B -m unittest discover -s engineering/deployment/tests"],
+          "paths": ["engineering/deployment/**", "engineering/codebase/*/Directory.Build.props"]},
          {"name": "Deployment composition", "dir": "engineering/deployment", "timeout": 5,
           "run": ["docker compose --file docker-compose.yml config --quiet",
                   "docker compose --file blog/docker-compose.yml config --quiet"],

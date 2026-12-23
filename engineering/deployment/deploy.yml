@@ -16,7 +16,8 @@ descriptor: 2
 product: ocharo
 dotnetEnvironment: true                 # dev runs as .NET Development, prod as Production
 # The end-to-end check after a dev rollout, from the marketing image (it has curl): both hosts' boot-bundle health, the
-# desk's status and the public Blog home. Wheelhouse runs the first repository's check for the release set.
+# desk's status and the public Blog home. Wheelhouse runs the first repository's check for the release set: platform's,
+# which asks both hosts too. This one runs only for a set without platform.
 verify:
   service: marketing
   command:

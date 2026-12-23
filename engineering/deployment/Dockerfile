@@ -33,6 +33,8 @@ COPY ocharo-marketing.backend-services/ ./
 # the built SPA lands in wwwroot so `dotnet publish` bundles it into the output.
 COPY --from=spa /spa/apps/web/dist ./OcharoMarketing.Api/wwwroot
 # The publish restores, so it takes the secret (WoD.* comes from GitHub Packages).
+# VCS_REF is the commit the publish workflow builds; Directory.Build.props appends it to the version.
+ARG VCS_REF
 RUN --mount=type=secret,id=wod_packages_token,env=WOD_PACKAGES_TOKEN \
     dotnet publish OcharoMarketing.Api/OcharoMarketing.Api.csproj -c Release -o /app -p:BuildSpa=false -p:Version=${APP_VERSION}
 
