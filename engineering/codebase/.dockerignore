@@ -5,6 +5,15 @@
 **/obj/
 **/dist/
 **/node_modules/
+**/output/
+**/test-results/
+**/playwright-report/
+
+# No image runs the backend tests; a frontend build type-checks its own.
+*.backend-services/tests/
+
+# Opt-in local SDK feeds and scratch files; an image restores from the package feeds alone.
+**/.local/
 
 # Local SQLite stores — don't ship a dev database into an image layer
 **/*.db
@@ -17,6 +26,10 @@
 **/appsettings.Local.json
 **/appsettings.Target.json
 **/appsettings.Machine.json
+**/.env
+**/.env.*
+**/*.pfx
+**/*.key
 
 # Locally-deployed SPA — the spa stage rebuilds it from source
 ocharo-marketing.backend-services/OcharoMarketing.Api/wwwroot/
