@@ -45,6 +45,12 @@ const draftCount = computed(() => {
 });
 /** The enquiries nobody answered. */
 const newInquiryCount = useNewInquiryCount(() => integrationAccess.value && !integrationIdentityChanged.value);
+/** The sections behind the phone's More, Enquiries with how many nobody answered. */
+const phoneMore = computed(() =>
+  PhoneMoreSections.map((entry) =>
+    entry.id === 'inquiries' ? { ...entry, newCount: newInquiryCount.value ?? 0 } : entry,
+  ),
+);
 const { frameProps, accountOpen } = useOcharoFrame({
   app: 'marketing',
   label: AppLabel,
@@ -104,7 +110,7 @@ onMounted(() => {
         label="Marketing sections"
         more-label="More in Marketing"
         :bar="PhoneBarSections"
-        :more="PhoneMoreSections"
+        :more="phoneMore"
       />
     </template>
     <template #notice>
@@ -113,7 +119,7 @@ onMounted(() => {
     </template>
     <WorkspaceSkeleton v-if="desk.loading.value && !workspace" :path="route.path" />
     <p v-if="integrationAccess && !workspace && !desk.loading.value" class="query-label" role="status">
-      {{ t('Unable to connect to the workspace.') }}
+      {{ t(desk.refusal.value ?? 'Unable to connect to the workspace.') }}
     </p>
     <PlaceOutlet v-if="workspace">
       <template #fallback="{ reset }">

@@ -80,20 +80,31 @@ public sealed class GenerationLaneTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(BrokerOutcome.Rejected, GenerationJobStatus.Failed)]
-    [InlineData(BrokerOutcome.Unsupported, GenerationJobStatus.Failed)]
-    [InlineData(BrokerOutcome.Ambiguous, GenerationJobStatus.Unknown)]
-    [InlineData(BrokerOutcome.Pending, GenerationJobStatus.Unknown)]
-    [InlineData(BrokerOutcome.Succeeded, GenerationJobStatus.Unknown)]
-    public async Task Image_ShouldFollowTheProvidersAnswer_WhenItBringsNoImage(
-        BrokerOutcome outcome,
-        GenerationJobStatus expected)
+    [InlineData(BrokerOutcome.Rejected)]
+    [InlineData(BrokerOutcome.Unsupported)]
+    public async Task Image_ShouldFailWithTheProvidersReason_WhenItRefuses(BrokerOutcome outcome)
     {
         broker.OnCall = _ => Task.FromResult(new ImageGenerationResult(outcome, "openai", [], "code", "Why."));
         await QueueImageAsync();
         await using var host = Start();
 
-        (await UntilAsync("image", expected)).Message.Should().Be("Why.");
+        (await UntilAsync("image", GenerationJobStatus.Failed)).Message.Should().Be("Why.");
+    }
+
+    [Theory]
+    [InlineData(BrokerOutcome.Ambiguous)]
+    [InlineData(BrokerOutcome.Pending)]
+    [InlineData(BrokerOutcome.Succeeded)]
+    public async Task Image_ShouldSayThatANewRequestPaysAgain_WhenTheOutcomeIsUnknown(BrokerOutcome outcome)
+    {
+        broker.OnCall = _ => Task.FromResult(new ImageGenerationResult(
+            outcome, "openai", [], "outcome_unknown", "Provider outcome is unknown; reconcile before retrying."));
+        await QueueImageAsync();
+        await using var host = Start();
+
+        (await UntilAsync("image", GenerationJobStatus.Unknown)).Message.Should().Be(
+            "The image may be paid for, but none came back. "
+                + "Check the provider's history; a new request pays again.");
     }
 
     [Fact]

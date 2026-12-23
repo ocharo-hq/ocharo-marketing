@@ -197,11 +197,8 @@ public sealed class MarketingService(
             throw new AppException(MarketingErrors.Invalid("Select at most ten images."));
         if (input.Composition is { } recipe)
         {
-            if (!CardCompositionRules.IsTitleValid(recipe.Title)
-                || !CardCompositionRules.IsSubtitleValid(recipe.Subtitle))
-                throw new AppException(
-                    MarketingErrors.Invalid(
-                        "Use a card title under 160 characters and supporting text under 200 characters."));
+            if (!CardCompositionRules.IsSubtitleValid(recipe.Subtitle))
+                throw new AppException(MarketingErrors.Invalid("Use supporting text under 200 characters."));
             if (!CardCompositionRules.IsFramingValid(recipe.Scale, recipe.OffsetX, recipe.OffsetY))
                 throw new AppException(
                     MarketingErrors.Invalid("The saved composition exceeds the supported framing range."));

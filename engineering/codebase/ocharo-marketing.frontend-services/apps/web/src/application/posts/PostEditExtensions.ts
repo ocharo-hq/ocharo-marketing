@@ -30,7 +30,6 @@ export const PostEditExtensions = {
       mediaIds: [...edit.mediaIds],
       expectedRevision,
       composition: {
-        title: edit.title,
         subtitle: edit.subtitle,
         fabricAssetId: edit.fabricAssetId || null,
         scale: edit.scale ?? 1,

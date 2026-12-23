@@ -27,6 +27,10 @@ public sealed partial class ImageGenerationService(
 {
     private const string KeptFolder = "generated";
 
+    /// <summary>What a person reads of a call that may be paid for and brought no image.</summary>
+    private const string UnknownMessage =
+        "The image may be paid for, but none came back. Check the provider's history; a new request pays again.";
+
     /// <inheritdoc />
     public async Task ExecuteAsync(JobClaim claim, CancellationToken ct)
     {
@@ -79,7 +83,7 @@ public sealed partial class ImageGenerationService(
                 await CheckpointAsync(claim, new(GenerationProgressStatus.Claimed));
             ct.ThrowIfCancellationRequested();
         }
-        await FailAsync(claim, result.Message, isUncertain);
+        await FailAsync(claim, isUncertain ? UnknownMessage : result.Message, isUncertain);
 
         return null;
     }

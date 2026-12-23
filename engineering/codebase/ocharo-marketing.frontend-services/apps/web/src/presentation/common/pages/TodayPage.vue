@@ -20,6 +20,7 @@ import {
   type ProductModel,
   type ScheduleModel,
 } from '../../../domain/marketing';
+import PlanQueueAction from '../../delivery/components/PlanQueueAction.vue';
 import MovePlanModal from '../../posts/components/MovePlanModal.vue';
 import CardPreview from '../CardPreview.vue';
 import StatusIndicator from '../StatusIndicator.vue';
@@ -47,7 +48,7 @@ const product = computed(
 const composition = computed(() => ({
   productId: product.value?.id ?? '',
   presetId: recent.value?.presetId ?? 't02-bone',
-  title: recent.value?.composition?.title ?? recent.value?.title ?? product.value?.name ?? '',
+  title: recent.value?.title ?? product.value?.name ?? '',
   subtitle: recent.value?.composition?.subtitle ?? '',
   fabricAssetId: recent.value?.composition?.fabricAssetId ?? undefined,
   scale: recent.value?.composition?.scale ?? 1,
@@ -88,6 +89,25 @@ const counts = computed(() => {
 const { upcoming, isReading, hasFailed, retry } = useUpcomingPlans(ShownCount);
 /** The plan whose new time is being chosen. */
 const moving = shallowRef<ScheduleModel | null>(null);
+/** The plan whose delivery is being authorized, `null` outside that. */
+const authorizing = shallowRef<ScheduleModel | null>(null);
+/** The plans on screen: the next ones, and the one being authorized wherever a colleague moved it. */
+const plans = computed(() => {
+  const held = authorizing.value;
+  if (!held || upcoming.value.some(({ id }) => id === held.id)) return upcoming.value;
+  return [...upcoming.value, workspace.value?.schedules.find(({ id }) => id === held.id) ?? held];
+});
+
+/** Keeps a plan listed while its authorization is open. */
+function hold(plan: ScheduleModel, isOpen: boolean): void {
+  authorizing.value = isOpen ? plan : null;
+}
+
+/** Resolves a plan's post title without fabricating a missing record. */
+function titleOf(plan: ScheduleModel): string {
+  const draft = workspace.value?.drafts.find((item) => item.id === plan.draftId);
+  return plan.draftTitle ?? (draft?.revision === plan.draftRevision ? draft.title : ui('Saved post'));
+}
 
 /** Counts the records of one status; a list cut to its latest records gives the least number. */
 function countOf(records: readonly { readonly status: string }[], status: string, isCut: boolean): string {
@@ -237,11 +257,11 @@ function localeLabel(locale: string): string {
           {{ ui('Some of the next plans could not be read, so nearer ones may be missing.') }}
           <Button variant="outline" size="sm" class="min-h-11 lg:min-h-0" @click="retry">{{ ui('Retry') }}</Button>
         </p>
-        <p v-if="isReading && !upcoming.length" class="text-xs text-muted-foreground" role="status">
+        <p v-if="isReading && !plans.length" class="text-xs text-muted-foreground" role="status">
           {{ ui('Reading the next plans…') }}
         </p>
         <div
-          v-else-if="!upcoming.length && !hasFailed"
+          v-else-if="!plans.length && !hasFailed"
           class="flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border p-5 text-center"
         >
           <p class="text-sm font-semibold">{{ ui('Nothing is planned ahead') }}</p>
@@ -252,20 +272,13 @@ function localeLabel(locale: string): string {
             ui('Open plan')
           }}</Button>
         </div>
-        <div v-else-if="upcoming.length" class="space-y-4">
-          <div v-for="item in upcoming" :key="item.id" class="border-b border-border pb-4 last:border-b-0">
+        <div v-else-if="plans.length" class="space-y-4">
+          <div v-for="item in plans" :key="item.id" class="border-b border-border pb-4 last:border-b-0">
             <p class="text-xs text-muted-foreground">
               {{ formatDate(item.scheduledAt, { hour: '2-digit', minute: '2-digit' }) }} ·
               {{ channelLabel(item.channel) }}
             </p>
-            <p class="my-2 text-sm font-semibold">
-              {{
-                item.draftTitle ??
-                workspace?.drafts.find((post) => post.id === item.draftId && post.revision === item.draftRevision)
-                  ?.title ??
-                ui('Saved post')
-              }}
-            </p>
+            <p class="my-2 text-sm font-semibold">{{ titleOf(item) }}</p>
             <div class="flex flex-wrap items-center justify-between gap-2">
               <StatusIndicator :status="item.status" />
               <RightsButton
@@ -280,6 +293,7 @@ function localeLabel(locale: string): string {
                 ><Icon :icon="CalendarClock" :size="15" class="mr-1" />{{ ui('Move') }}</RightsButton
               >
             </div>
+            <PlanQueueAction :plan="item" :title="titleOf(item)" @reviewing="hold(item, $event)" />
           </div>
         </div>
       </section>

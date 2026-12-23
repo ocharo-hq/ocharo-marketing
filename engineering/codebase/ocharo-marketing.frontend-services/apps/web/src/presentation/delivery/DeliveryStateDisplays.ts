@@ -10,6 +10,9 @@ export interface DeliveryStateDisplay {
   readonly showsReason?: boolean;
 }
 
+/** The English source of who may act on a delivery. */
+export const DeliveryApproversOnly = 'Only people with approval access can queue, cancel or settle a delivery.';
+
 /** The English source of a delivery whose last act brought no answer. */
 export const UnheardDescription =
   'No answer came back to the last act on this delivery, so it may be done already. Check the status before you act or post by hand.';

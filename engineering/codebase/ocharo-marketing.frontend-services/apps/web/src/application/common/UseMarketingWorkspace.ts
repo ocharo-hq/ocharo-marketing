@@ -68,6 +68,8 @@ export function createMarketingWorkspace(navigate: (path: string) => void) {
   const workspace = shallowRef<WorkspaceModel | null>(null);
   const loading = ref(true);
   const error = ref<string | null>(null);
+  /** Why the desk itself is refused to this account, `null` unless it is. */
+  const refusal = shallowRef<string | null>(null);
   const notice = ref<string | null>(null);
   const busy = ref<string | null>(null);
   const pendingJobs = computed(() => workspace.value?.generationJobs.some(isPending) ?? false);
@@ -97,7 +99,12 @@ export function createMarketingWorkspace(navigate: (path: string) => void) {
   async function refresh(quiet = false, signal?: AbortSignal) {
     const result = await read(quiet, signal);
     const isDropped = result.ok || result.failure.code === 'cancelled' || signal?.aborted;
-    if (!isDropped) error.value = failureMessage(result.failure);
+    if (!isDropped) {
+      const message = failureMessage(result.failure);
+      // Kept from the message itself: the app's error channel clears `error` as it is set.
+      refusal.value = result.failure.status === 403 ? message : null;
+      error.value = message;
+    }
     return result;
   }
 
@@ -113,6 +120,7 @@ export function createMarketingWorkspace(navigate: (path: string) => void) {
       if (!result.ok || own < shownRead || signal?.aborted) return result;
       shownRead = own;
       workspace.value = result.value;
+      refusal.value = null;
       for (const [planId, last] of unheardPlans) if (own > last) unheardPlans.delete(planId);
       if (!quiet) error.value = null;
       return result;
@@ -208,6 +216,7 @@ export function createMarketingWorkspace(navigate: (path: string) => void) {
     reviewedCopy,
     loading,
     error,
+    refusal,
     notice,
     busy,
     pendingJobs,

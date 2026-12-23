@@ -1,8 +1,7 @@
 namespace OcharoMarketing.Application.Cards.Models;
 
-/// <summary>Preserves the editable card composition together with its draft revision.</summary>
+/// <summary>Preserves the editable card composition with its draft revision; the post's title heads the card.</summary>
 public sealed record CardRecipeModel(
-    string Title,
     string Subtitle,
     string? FabricAssetId,
     double Scale = 1,

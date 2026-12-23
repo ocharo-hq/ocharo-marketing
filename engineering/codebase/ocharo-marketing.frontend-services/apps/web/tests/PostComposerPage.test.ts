@@ -215,7 +215,6 @@ describe('post composer output ownership', () => {
       createdAt: '2026-09-27T00:00:00Z',
       updatedAt: '2026-09-27T00:00:00Z',
       composition: {
-        title: 'Artwork title',
         subtitle: 'Saved subtitle',
         fabricAssetId: 'fabric',
         scale: 0.9,
@@ -223,7 +222,7 @@ describe('post composer output ownership', () => {
         offsetY: -0.03,
       },
     });
-    expect((wrapper.get('input[aria-label="Post title"]').element as HTMLInputElement).value).toBe('Artwork title');
+    expect((wrapper.get('input[aria-label="Post title"]').element as HTMLInputElement).value).toBe('Nimcha');
     expect((wrapper.get('input[aria-label="Additional line"]').element as HTMLInputElement).value).toBe(
       'Saved subtitle',
     );
@@ -290,7 +289,6 @@ describe('post composer output ownership', () => {
         createdAt: '2026-09-27T00:00:00Z',
         updatedAt: '2026-09-27T00:00:00Z',
         composition: {
-          title: 'Saved title',
           subtitle: '',
           fabricAssetId: null,
           scale: 1,

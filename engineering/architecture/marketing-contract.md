@@ -59,7 +59,7 @@ interface Draft {
   composition: CardRecipe | null;
 }
 interface CardRecipe {
-  title: string; subtitle: string; fabricAssetId: string | null;
+  subtitle: string; fabricAssetId: string | null;
   scale: number; offsetX: number; offsetY: number;
   boundMediaIds?: string[]; // Only generated outputs explicitly tied to this recipe.
 }
@@ -130,7 +130,7 @@ Every 409 carries a stable `reason`, listed in `ConflictReasonConstants`; `sched
 `scheduledAt`. `GET /workspace` cuts its drafts and plans to the latest: `totals` counts all of them, and `coverage` names the
 instants after which each list is complete (`draftsUpdatedAfter`, `schedulesAfter`; left out when nothing was cut).
 
-Card request: `{ productId, presetId, title, subtitle?, locale, fabricAssetId?, scale?, offsetX?, offsetY? }`. Browser preview uses the backend-produced self-contained HTML in a sandboxed iframe. Same HTML produces authoritative 1080×1350 PNGs. Product names remain draft suggestions but may render review proofs; missing required fabric blocks T01 until supplied. T02 works with existing front cutouts. Presets: `t02-bone`, `t02-charcoal`, `t01-fabric-right`. Persist the optional `composition` in each draft revision; reopening must restore title, subtitle, fabric selection and framing. `scale` is 0.75–1.05; offsets are normalized canvas fractions (X ±0.12, Y ±0.06), not pixels. Older drafts with null composition use defaults without changing their selected output. Atlas exports accept 1–24 rendered PNG cards.
+Card request: `{ productId, presetId, title, subtitle?, locale, fabricAssetId?, scale?, offsetX?, offsetY? }`. Browser preview uses the backend-produced self-contained HTML in a sandboxed iframe. Same HTML produces authoritative 1080×1350 PNGs. Product names remain draft suggestions but may render review proofs; missing required fabric blocks T01 until supplied. T02 works with existing front cutouts. Presets: `t02-bone`, `t02-charcoal`, `t01-fabric-right`. Persist the optional `composition` in each draft revision; reopening must restore subtitle, fabric selection and framing; the post's title heads the card. `scale` is 0.75–1.05; offsets are normalized canvas fractions (X ±0.12, Y ±0.06), not pixels. Older drafts with null composition use defaults without changing their selected output. Atlas exports accept 1–24 rendered PNG cards.
 
 ## States and durable semantics
 

@@ -16,6 +16,7 @@ const RetryMessage = 'The request could not complete. Your edits are preserved; 
 const CodeMessages: Readonly<Record<string, string>> = {
   approval_permission_required: 'Only people with approval access can do this. Your edits are preserved.',
   edit_permission_required: 'Only people with editing access can do this. Your edits are preserved.',
+  organization_access_required: 'This account has no access. Sign in with an account of the Ocharo organization.',
 };
 /** @internal What is true of a refusal without a text or a known code, by status; the API explains only these. */
 const StatusMessages: Readonly<Record<number, string>> = {

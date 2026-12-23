@@ -85,7 +85,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
     [Fact]
     public async Task SaveDraft_ShouldPreserveTheCompleteRecipe_WhenTheDraftIsReopened()
     {
-        var recipe = new CardRecipeModel("Nimcha", "Hand-finished vest", "fabric", 0.92, 0.04, -0.03);
+        var recipe = new CardRecipeModel("Hand-finished vest", "fabric", 0.92, 0.04, -0.03);
         DraftModel saved;
         await using (var db = database.NewContext())
             saved = await Services(db).Service.SaveDraftAsync(null, Input() with { Composition = recipe }, default);
@@ -109,7 +109,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
         var service = Services(db).Service;
         var bound = await service.SaveDraftAsync(
             null,
-            Input() with { Composition = new("Title", "", null, BoundMediaIds: ["front"]) },
+            Input() with { Composition = new("", null, BoundMediaIds: ["front"]) },
             default);
         await using var reopened = database.NewContext();
         ((await new PostRepository(reopened).FindDraftAsync(bound.Id, default))!.Composition!.BoundMediaIds!)
@@ -120,7 +120,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
                 () =>
                     service.SaveDraftAsync(
                         null,
-                        Input() with { Composition = new("Title", "", null, BoundMediaIds: ["not-selected"]) },
+                        Input() with { Composition = new("", null, BoundMediaIds: ["not-selected"]) },
                         default))
             .Should()
             .ThrowExactlyAsync<AppException>();
@@ -131,7 +131,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
     {
         await using var db = database.NewContext();
         var service = Services(db).Service;
-        var recipe = new CardRecipeModel("Nimcha", "", null);
+        var recipe = new CardRecipeModel("", null);
         var input = Input() with { PresetId = "t01-fabric-right", Composition = recipe };
         (await service.SaveDraftAsync(null, input, default)).Should().NotBeNull();
         await FluentActions

@@ -154,7 +154,6 @@ const draft = shape({
   mediaIds: list(StringField),
   composition: nullable(
     shape({
-      title: StringField,
       subtitle: StringField,
       fabricAssetId: NullableString,
       scale: NumberField,

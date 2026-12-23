@@ -71,6 +71,11 @@ export const DeliveryExtensions = {
     return DeliveryExtensions.isPastDue(plan.scheduledAt, now) ? DeliveryState.Overdue : DeliveryState.Planned;
   },
 
+  /** Whether a plan may be queued: for the first time, or again after a delivery that sent nothing. */
+  canQueue(plan: ScheduleModel, operation: PublicationOperationModel | undefined): boolean {
+    return operation ? operation.canQueueAgain : plan.status === 'planned';
+  },
+
   /** Whether a plan may still go out at another time. */
   canMove(plan: ScheduleModel, operation: PublicationOperationModel | undefined): boolean {
     if (!MovablePlans.includes(plan.status)) return false;

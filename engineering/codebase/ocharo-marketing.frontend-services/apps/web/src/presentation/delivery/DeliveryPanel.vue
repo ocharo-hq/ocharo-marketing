@@ -14,16 +14,13 @@ import { DeliveryExtensions, DeliveryState, PublicationStatus, type ScheduleMode
 import DeliveryAttempts from './components/DeliveryAttempts.vue';
 import DeliveryReviewModal from './components/DeliveryReviewModal.vue';
 import DeliverySettlement from './components/DeliverySettlement.vue';
-import { DeliveryStateDisplays, UnheardDescription } from './DeliveryStateDisplays';
+import { DeliveryApproversOnly, DeliveryStateDisplays, UnheardDescription } from './DeliveryStateDisplays';
 import DeliveryStateIndicator from './DeliveryStateIndicator.vue';
 
 /** Defines props for the delivery of one plan. */
 interface DeliveryPanelProps {
   readonly plan: ScheduleModel;
 }
-
-/** @internal The English source of who may act on a delivery. */
-const ApproversOnly = 'Only people with approval access can queue, cancel or settle a delivery.';
 
 /** Renders what happened to one plan's delivery and what its operator may do next. */
 defineOptions({ name: 'DeliveryPanel' });
@@ -34,7 +31,7 @@ const now = useNow();
 const delivery = useDeliveryReview(() => props.plan);
 const { blockers } = delivery;
 const { cancel: cancelPlan } = usePlanActs();
-const { approvalRefusal } = useRights(ApproversOnly);
+const { approvalRefusal } = useRights(DeliveryApproversOnly);
 const confirm = useTemplateRef<InstanceType<typeof ConfirmModal>>('confirm');
 const operation = computed(() => DeliveryExtensions.operationOf(desk.workspace.value, props.plan.id));
 const state = computed(() => DeliveryExtensions.stateOf(props.plan, operation.value, now.value));
@@ -44,8 +41,7 @@ const isUnheard = computed(() => desk.isUnheardPlan(props.plan.id));
 const canReconcile = computed(
   () => operation.value !== undefined && DeliveryExtensions.canReadReceipt(desk.workspace.value, operation.value),
 );
-/** Whether the plan may be queued: for the first time, or again after a delivery that sent nothing. */
-const canReview = computed(() => (operation.value ? operation.value.canQueueAgain : props.plan.status === 'planned'));
+const canReview = computed(() => DeliveryExtensions.canQueue(props.plan, operation.value));
 /** The post's address, when it is safe to open. */
 const postUrl = computed(() => {
   const url = operation.value?.receipt?.confirmation?.postUrl;
@@ -106,11 +102,11 @@ async function cancel() {
         class="inline-block break-all py-3.5 text-xs text-primary"
         >{{ postUrl }}</a
       >
-      <DeliverySettlement v-if="operation.canConfirm" :operation="operation" :approvers-only="ApproversOnly" />
+      <DeliverySettlement v-if="operation.canConfirm" :operation="operation" :approvers-only="DeliveryApproversOnly" />
       <div v-if="operation.canReconcile" class="mt-3">
         <RightsButton
           needs="approve"
-          :approvers-only="ApproversOnly"
+          :approvers-only="DeliveryApproversOnly"
           size="sm"
           variant="outline"
           class="min-h-11 lg:min-h-0"
@@ -187,7 +183,7 @@ async function cancel() {
       <RightsButton
         v-if="canReview"
         needs="approve"
-        :approvers-only="ApproversOnly"
+        :approvers-only="DeliveryApproversOnly"
         size="sm"
         class="min-h-11 lg:min-h-0"
         :is-disabled="blockers.length > 0 || desk.busy.value !== null"
@@ -197,7 +193,7 @@ async function cancel() {
       <RightsButton
         v-if="operation?.canCancel"
         needs="approve"
-        :approvers-only="ApproversOnly"
+        :approvers-only="DeliveryApproversOnly"
         variant="outline"
         size="sm"
         class="min-h-11 lg:min-h-0"

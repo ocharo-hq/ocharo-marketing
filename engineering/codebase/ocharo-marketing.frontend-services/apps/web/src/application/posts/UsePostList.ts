@@ -35,7 +35,8 @@ export function readPostFilter(value: unknown): PostFilterType {
 /** Manages the saved posts page by page, with their filter, search and acts. */
 export function usePostList(list: MaybeRefOrGetter<HTMLElement | null>, initialFilter: PostFilterType) {
   const desk = useMarketingWorkspace();
-  const actions = usePostActions();
+  // A post somebody else deleted leaves the list, without moving the reader.
+  const actions = usePostActions((id) => loader.remove(id));
   const filter = shallowRef<PostFilterType>(initialFilter);
   const search = shallowRef('');
   const searchText = useDebouncedValue(() => search.value.trim(), SearchDelayMs);
@@ -64,6 +65,11 @@ export function usePostList(list: MaybeRefOrGetter<HTMLElement | null>, initialF
     if (isLoading && desk.busy.value === null) void loader.refresh();
   });
 
+  /** Copies a post and opens the copy; the post or its copy may be gone, so the list is then read again. */
+  async function duplicate(id: string): Promise<void> {
+    if (await actions.duplicate(id)) await loader.refresh();
+  }
+
   /** Archives a post, which leaves this list. */
   async function archive(post: DraftModel): Promise<void> {
     if (await actions.archive(post.id)) loader.remove(post.id);
@@ -79,5 +85,5 @@ export function usePostList(list: MaybeRefOrGetter<HTMLElement | null>, initialF
     if (await actions.remove(post.id)) loader.remove(post.id);
   }
 
-  return { filter, search, searchText, loader, duplicate: actions.duplicate, archive, restore, remove };
+  return { filter, search, searchText, loader, duplicate, archive, restore, remove };
 }

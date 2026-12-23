@@ -90,7 +90,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
             DraftStatus.Draft,
             clock.GetUtcNow(),
             clock.GetUtcNow(),
-            new("Vest", "Supporting text", null));
+            new("Supporting text", null));
         await repository.SaveDraftAsync(draft, null, default);
         await repository.ApproveDraftAsync(id, 1, default);
         return await repository.ScheduleAsync(

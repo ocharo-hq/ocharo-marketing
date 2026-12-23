@@ -54,7 +54,7 @@ export const PostExtensions = {
   toEdit(post: DraftModel): PostEditModel {
     const recipe = post.composition;
     return {
-      title: recipe?.title ?? post.title,
+      title: post.title,
       subtitle: recipe?.subtitle ?? '',
       productId: post.productId,
       presetId: post.presetId,

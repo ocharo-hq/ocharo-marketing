@@ -2,8 +2,6 @@
 export interface DraftCompositionModel {
   /** Explicit outputs rendered from this recipe; an arbitrary library card is independent. */
   boundMediaIds?: string[] | null;
-  /** The card heading. */
-  title: string;
   /** The secondary card line. */
   subtitle: string;
   /** The explicitly chosen matching fabric source. */

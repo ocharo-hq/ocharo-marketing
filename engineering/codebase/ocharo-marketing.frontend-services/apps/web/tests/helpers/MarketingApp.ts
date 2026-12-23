@@ -141,6 +141,8 @@ export interface MarketingAppOptions {
   readonly newInquiries?: number;
   /** Changes the workspace the API answers with. */
   readonly workspace?: Partial<WorkspaceModel>;
+  /** The problem the workspace read answers with `403`, instead of a workspace. */
+  readonly workspaceRefusal?: Record<string, unknown>;
 }
 
 /** Mounts the whole desk at `path` as startup does: the session is read first; an unknown API read answers 404. */
@@ -159,6 +161,8 @@ export async function mountMarketing(
       const url = String(input instanceof Request ? input.url : input);
       const pathname = new URL(url, 'https://localhost').pathname;
       if (pathname === '/api/runtime-config') return Response.json(options.runtimeConfig ?? {});
+      if (pathname === '/api/marketing/workspace' && options.workspaceRefusal)
+        return Response.json(options.workspaceRefusal, { status: 403 });
       if (pathname === '/api/system/status')
         return Response.json({ service: 'OcharoMarketing', status: 'healthy', version: ApiVersion });
       if (pathname === '/api/identity/session') return Response.json({ data: options.session ?? SignedIn });
@@ -177,9 +181,10 @@ export async function mountMarketing(
       return Response.json({ title: 'Not found' }, { status: 404 });
     }),
   );
-  vi.spyOn(marketingApi, 'getWorkspace').mockResolvedValue(
-    ResultExtensions.ok({ ...workspaceFixture(options.drafts), ...options.workspace }),
-  );
+  if (!options.workspaceRefusal)
+    vi.spyOn(marketingApi, 'getWorkspace').mockResolvedValue(
+      ResultExtensions.ok({ ...workspaceFixture(options.drafts), ...options.workspace }),
+    );
   const router = createMarketingRouter({ history: RouterHistoryMode.Memory });
   const workspace = createMarketingWorkspace((target) => {
     void router.push(target);

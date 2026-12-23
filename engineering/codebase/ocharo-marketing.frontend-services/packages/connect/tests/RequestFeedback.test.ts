@@ -51,6 +51,7 @@ describe('request failure copy', () => {
   it.each([
     [403, { title: 'x', code: 'approval_permission_required' }, 'Only people with approval access'],
     [403, { title: 'x', code: 'edit_permission_required' }, 'Only people with editing access'],
+    [403, { title: 'x', code: 'organization_access_required' }, 'This account has no access.'],
     [403, { title: 'x' }, 'Your access changed'],
     [404, null, 'unavailable'],
     [413, null, 'too large'],
