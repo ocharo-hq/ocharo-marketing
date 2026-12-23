@@ -7,5 +7,8 @@ public enum BrokerOutcome
     Pending,
     Rejected,
     Unsupported,
-    Ambiguous
+    Ambiguous,
+
+    /// <summary>Refers to a call the provider did not take; the same call may be made again.</summary>
+    Unavailable
 }

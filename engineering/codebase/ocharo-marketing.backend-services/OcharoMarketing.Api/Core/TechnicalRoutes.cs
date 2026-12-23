@@ -1,9 +1,6 @@
 namespace OcharoMarketing.Api.Core;
 
-/// <summary>
-/// Names the technical routes Marketing answers without a session: health, service status and the public runtime
-/// settings.
-/// </summary>
+/// <summary>Names the routes Marketing answers without a session: health, status and the runtime settings.</summary>
 public static class TechnicalRoutes
 {
     /// <summary>The technical paths, without a trailing slash.</summary>
@@ -14,8 +11,7 @@ public static class TechnicalRoutes
         "/api/runtime-config",
     };
 
-    /// <summary>True for a GET or HEAD of a technical route, in any letter case, with or without a trailing
-    /// slash.</summary>
+    /// <summary>True for a GET or HEAD of a technical route, in any letter case, trailing slash or not.</summary>
     public static bool IsPublic(HttpRequest request)
     {
         return (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))

@@ -1,13 +1,14 @@
 using OcharoMarketing.Application.Core.Errors;
-using OcharoMarketing.Application.Inquiries;
 using OcharoMarketing.Application.Inquiries.Commands;
+using OcharoMarketing.Application.Inquiries.Models;
+using OcharoMarketing.Application.Inquiries.Services;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoMarketing.Infrastructure.Inquiries.CommandHandlers;
 
-/// <summary>Handles <see cref="InquiryUpdateCommand"/>: refuses an update without a signed-in operator.</summary>
-internal sealed class InquiryUpdateCommandHandler(InquiryService inquiries)
+/// <summary>Handles <see cref="InquiryUpdateCommand"/>.</summary>
+internal sealed class InquiryUpdateCommandHandler(IInquiryService inquiries)
     : ICommandHandler<InquiryUpdateCommand, AppResult<InquiryRecord>>
 {
     /// <inheritdoc />

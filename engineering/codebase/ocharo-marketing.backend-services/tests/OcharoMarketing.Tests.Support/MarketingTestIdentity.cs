@@ -13,21 +13,14 @@ using WoD.Sdk.Beta.Be.Identity.Core.Organizations;
 
 namespace OcharoMarketing.Tests.Support;
 
-/// <summary>
-/// What the Marketing test hosts replace for sign-in: a stand-in for the Identity BFF cookie scheme. A request whose
-/// session
-/// cookie (<see cref="CookieName"/>) names one of the <see cref="People"/> is signed in with the claims Identity's
-/// token
-/// carries and a session reference, so the BFF's <c>X-Csrf-Token</c> check holds as for a real session; any other
-/// request is
-/// anonymous. No call reaches the Identity instance. The session travels in the cookie, as in production, so a test
-/// sees
-/// what the host does to that cookie.
-/// </summary>
+/// <summary>Stands in for the Identity BFF's cookie scheme: the session cookie names a test person.</summary>
 internal static class MarketingTestIdentity
 {
     /// <summary>The session cookie's name in the test hosts.</summary>
     public const string CookieName = "__Host-ocharo-marketing";
+
+    /// <summary>The id of the one account the test databases' Identity holds.</summary>
+    public const string MemberId = "5b0c6a8e-1f2d-4c3b-9a7e-6d5f4e3c2b1a";
 
     /// <summary>The organization the test hosts bind (<c>Marketing:OrganizationId</c>).</summary>
     public static readonly Guid Organization = Guid.Parse("7c1e4b2a-9d3f-4e6a-8b5c-2f1a0d9e8c7b");
@@ -61,11 +54,14 @@ internal static class MarketingTestIdentity
         "No Organization",
         "none@example.test");
 
-    private static readonly Dictionary<string, Person> People = new[] { Owner, Editor, Viewer, Outsider, Unaffiliated }
+    /// <summary>The account the test databases' Identity holds, so jobs may name it as their requester.</summary>
+    public static readonly Person Member = new(MemberId, Organization, "owner", "Lola Member", "member@example.test");
+
+    private static readonly Dictionary<string, Person> People = new[]
+        { Owner, Editor, Viewer, Member, Outsider, Unaffiliated }
         .ToDictionary(person => person.Subject, StringComparer.Ordinal);
 
-    /// <summary>Settings that satisfy <c>Identity:Client</c> validation without any network call to the authority, bind
-    /// the test organization, and claim the schemas as the instance the test template claimed them.</summary>
+    /// <summary>Holds the settings that satisfy the sign-in's validation without a call to Identity.</summary>
     public static Dictionary<string, string?> Settings() => new()
     {
         ["Identity:Client:Authority"] = "https://identity.example.test/",
@@ -139,8 +135,7 @@ internal static class MarketingTestIdentity
         return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType, "name", "role"));
     }
 
-    /// <summary>The permissions the deployed Identity grants a role: owner and admin edit and approve, editor edits,
-    /// viewer reads.</summary>
+    /// <summary>Lists the permissions the deployed Identity grants a role.</summary>
     private static string[] Permissions(string role) => role switch
     {
         "owner" or "admin" => ["marketing:edit", "marketing:approve"],
@@ -159,9 +154,7 @@ internal static class MarketingTestIdentity
             if (!Request.Cookies.TryGetValue(CookieName, out var subject)
                 || !People.TryGetValue(subject, out var person))
                 return Task.FromResult(AuthenticateResult.NoResult());
-            // The BFF's session reference (`.bff.sid`, `.bff.ref`): the session route then issues a CSRF token bound to
-            // it,
-            // and the antiforgery check demands it on unsafe API requests.
+            // The BFF's session reference: its CSRF token is bound to it, and unsafe API requests must send that token.
             var properties = new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddHours(1) };
             properties.Items[".bff.sid"] = "sid-" + person.Subject;
             properties.Items[".bff.ref"] = "test-reference";

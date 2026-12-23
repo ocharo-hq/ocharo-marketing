@@ -9,4 +9,7 @@ public sealed record ScheduleCancelCommand : ICommand<AppResult<ScheduleModel>>
 {
     /// <summary>Gets the plan.</summary>
     public required string Id { get; init; }
+
+    /// <summary>Gets the time the person saw; a plan that stands elsewhere is refused.</summary>
+    public required DateTimeOffset ExpectedScheduledAt { get; init; }
 }

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CODEBASE = ROOT / "engineering/codebase"
 DEPLOYMENT = ROOT / "engineering/deployment"
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/publish-docker-image.yml").read_text())
+SERVICES = yaml.safe_load((DEPLOYMENT / "deploy.yml").read_text())["services"]
 
 
 class DeliveryTests(unittest.TestCase):
@@ -37,6 +38,10 @@ class DeliveryTests(unittest.TestCase):
         for file in ("OcharoBlog.Application/Blog/Site/Theme/publications.js", "tests/publications.test.mjs"):
             with self.subTest(file):
                 self.assertIn(blog + file, paths)
+
+    def test_marketing_is_the_audience_the_blog_asks_its_relay_token_for(self):
+        audience = SERVICES["marketing"]["settings"]["keys"]["Identity:Resource:Uri"]
+        self.assertEqual(SERVICES["blog"]["settings"]["keys"]["Blog:MarketingBaseUrl"], audience)
 
 
 if __name__ == "__main__":

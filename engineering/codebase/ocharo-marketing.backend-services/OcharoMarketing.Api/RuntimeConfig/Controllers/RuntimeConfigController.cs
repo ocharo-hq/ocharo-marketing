@@ -18,7 +18,7 @@ public sealed class RuntimeConfigController(ISender sender) : ControllerBase
     public async Task<ActionResult<OcharoRuntimeConfig>> Get(CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        var result = await sender.SendAsync(new GetRuntimeConfigQuery(), cancellationToken);
+        var result = await sender.SendAsync(new RuntimeConfigGetQuery(), cancellationToken);
 
         return result.Match<ActionResult<OcharoRuntimeConfig>>(
             success => Ok(new OcharoRuntimeConfig

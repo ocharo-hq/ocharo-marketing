@@ -14,4 +14,9 @@ internal sealed class UnusedRenderingBroker : IDocumentRenderingBroker
     {
         throw new InvalidOperationException("This composition test must not launch a browser.");
     }
+
+    public Task<string?> FindUnavailableReasonAsync(CancellationToken cancellationToken)
+    {
+        throw new InvalidOperationException("This composition test must not launch a browser.");
+    }
 }

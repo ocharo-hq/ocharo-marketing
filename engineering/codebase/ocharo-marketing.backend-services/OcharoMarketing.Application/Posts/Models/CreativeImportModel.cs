@@ -1,4 +1,3 @@
-
 namespace OcharoMarketing.Application.Posts.Models;
 
 /// <summary>Represents the draft a Studio review export became.</summary>

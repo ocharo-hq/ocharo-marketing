@@ -8,8 +8,7 @@ using Xunit;
 
 namespace OcharoMarketing.Tests.Unit.Core;
 
-/// <summary>Protects the status and code each catalogue error answers with, as Marketing answered them before the
-/// mediator, and the exceptions the host answers as client errors.</summary>
+/// <summary>Covers the status and code each catalogue error and mapped exception answers with.</summary>
 public sealed class MarketingErrorMappingTests
 {
     private static readonly MarketingErrorHttpStatusCodeMapper Mapper = new();
@@ -20,13 +19,15 @@ public sealed class MarketingErrorMappingTests
         { MarketingErrors.Invalid("x"), 400, "Validation" },
         { MarketingErrors.Unauthenticated("x"), 401, "Unauthorized" },
         { MarketingErrors.NotFound("x"), 404, "NotFound" },
-        { MarketingErrors.Conflict("x"), 409, "Conflict" },
+        { MarketingErrors.Conflict("stale_revision", "x"), 409, "Conflict" },
         { MarketingErrors.TooLarge("x"), 413, "PayloadTooLarge" },
         { MarketingErrors.UnsupportedMedia("x"), 415, "UnsupportedMediaType" },
         { MarketingErrors.Unprocessable("x"), 422, "Validation" },
         { MarketingErrors.Throttled("x"), 429, "TooManyRequests" },
         { MarketingErrors.Refused("x"), 502, "Unexpected" },
         { MarketingErrors.Unavailable("x"), 503, "Unexpected" },
+        { MarketingErrors.OutcomeUnknown("x"), 502, "Unexpected" },
+        { MarketingErrors.ScheduleChanged(DateTimeOffset.UnixEpoch), 409, "Conflict" },
     };
 
     [Theory]
@@ -54,14 +55,20 @@ public sealed class MarketingErrorMappingTests
     }
 
     [Fact]
-    public void TryMap_ShouldAnswer400InvalidComposition_WhenAnArgumentIsRefused()
+    public void TryMap_ShouldAnswer400WithTheReason_WhenACompositionCannotBeDrawn()
     {
-        var error = Rule.TryMap(new ArgumentException("A private detail."));
+        var error = Rule.TryMap(new CardCompositionException("Upload a matching fabric image."));
 
         error.Should().NotBeNull();
         Mapper.ToStatusCode(error).Should().Be(400);
-        error.Message.Should().Be(MarketingErrors.CompositionInvalidMessage);
+        error.Message.Should().Be("Upload a matching fabric image.");
         (error.Metadata?[MarketingErrors.TitleKey]).Should().Be("Invalid composition");
+    }
+
+    [Fact]
+    public void TryMap_ShouldLeaveAnArgumentBugUnmapped()
+    {
+        Rule.TryMap(new ArgumentException("A private detail.")).Should().BeNull();
     }
 
     [Theory]
@@ -77,6 +84,15 @@ public sealed class MarketingErrorMappingTests
         error.Type.Should().Be(AppErrorType.Conflict);
         error.Message.Should().Be(MarketingErrors.WorkspaceBusyMessage);
         (error.Metadata?[MarketingErrors.TitleKey]).Should().Be("Workspace busy");
+    }
+
+    [Fact]
+    public void TryMap_ShouldAnswer409WorkspaceBusy_HoweverDeepEfCoreWrappedTheLock()
+    {
+        var deadlock = new PostgresException("lock", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+        var saved = new InvalidOperationException("Transient.", new InvalidOperationException("Save.", deadlock));
+
+        Rule.TryMap(saved)!.Message.Should().Be(MarketingErrors.WorkspaceBusyMessage);
     }
 
     [Fact]

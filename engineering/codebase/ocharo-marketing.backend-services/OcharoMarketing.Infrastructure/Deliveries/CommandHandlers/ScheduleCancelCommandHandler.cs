@@ -13,7 +13,7 @@ internal sealed class ScheduleCancelCommandHandler(IDeliveryRepository delivery,
     /// <inheritdoc />
     public async ValueTask<AppResult<ScheduleModel>> HandleAsync(ScheduleCancelCommand request, CancellationToken ct)
     {
-        var schedule = await delivery.CancelAsync(request.Id, time.GetUtcNow(), ct);
+        var schedule = await delivery.CancelAsync(request.Id, request.ExpectedScheduledAt, time.GetUtcNow(), ct);
 
         return AppResult<ScheduleModel>.Ok(schedule);
     }

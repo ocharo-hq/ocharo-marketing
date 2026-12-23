@@ -1,5 +1,6 @@
-using OcharoMarketing.Application.Scanning;
 using OcharoMarketing.Application.Scanning.Commands;
+using OcharoMarketing.Application.Scanning.Models;
+using OcharoMarketing.Application.Scanning.Services;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 

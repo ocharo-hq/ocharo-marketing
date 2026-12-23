@@ -22,6 +22,9 @@ internal static partial class ProviderInput
     internal static bool IsGraphVersion(string? version)
         => version is not null && GraphVersionPattern().IsMatch(version);
 
+    internal static bool IsModel(string? model)
+        => model is not null && ModelPattern().IsMatch(model);
+
     internal static bool IsNumericId(string? id)
         => id is not null && NumericIdPattern().IsMatch(id);
 
@@ -67,6 +70,9 @@ internal static partial class ProviderInput
 
     [GeneratedRegex(@"^v\d{1,3}\.\d{1,2}$", RegexOptions.CultureInvariant)]
     private static partial Regex GraphVersionPattern();
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ModelPattern();
 
     [GeneratedRegex(@"^[0-9]{1,40}$", RegexOptions.CultureInvariant)]
     private static partial Regex NumericIdPattern();

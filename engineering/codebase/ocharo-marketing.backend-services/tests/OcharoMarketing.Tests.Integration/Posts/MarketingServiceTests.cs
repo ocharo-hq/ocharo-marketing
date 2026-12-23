@@ -1,27 +1,33 @@
-using Microsoft.Extensions.Options;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using AwesomeAssertions;
+using Microsoft.Extensions.Options;
 using OcharoMarketing.Application.Assets.Services;
 using OcharoMarketing.Application.Cards;
 using OcharoMarketing.Application.Cards.Models;
 using OcharoMarketing.Application.Cards.Services;
 using OcharoMarketing.Application.Core;
 using OcharoMarketing.Application.Core.Models;
-using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Generations.Models;
+using OcharoMarketing.Application.Generations.Repositories;
 using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Application.Products.Models;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Generations.Enums;
 using OcharoMarketing.Infrastructure.Assets.Services;
 using OcharoMarketing.Infrastructure.Cards.Services;
 using OcharoMarketing.Infrastructure.Core;
 using OcharoMarketing.Infrastructure.Generations.BackgroundServices;
 using OcharoMarketing.Infrastructure.Operations.Services;
 using OcharoMarketing.Infrastructure.Posts.Services;
+using OcharoMarketing.Persistence;
+using OcharoMarketing.Persistence.Assets.Repositories;
 using OcharoMarketing.Persistence.Core.Repositories;
+using OcharoMarketing.Persistence.Generations.Repositories;
+using OcharoMarketing.Persistence.Posts.Repositories;
+using OcharoMarketing.Persistence.Products.Repositories;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
-using OcharoMarketing.Persistence;
 using WoD.Sdk.Beta.Be.Jobs.Core.PersonOperations;
 using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using WoD.Sdk.Beta.Be.Testing;
@@ -48,10 +54,10 @@ public sealed class MarketingServiceTests : IAsyncLifetime
     {
         await database.InitializeAsync();
         await using var db = database.NewContext();
-        var (repository, assets, _) = Services(db);
+        var assets = Services(db).Assets;
         await assets.SaveAsync(Png, "front.png", "Test front", "front", default, "front");
         await assets.SaveAsync(Png, "fabric.png", "Test fabric", "fabric", default, "fabric");
-        await repository.SeedAsync(new BrandModel("Ocharo", "Asia/Tashkent", null),
+        await new MarketingRepository(db).SeedAsync(new BrandModel("Ocharo", "Asia/Tashkent", null),
             [
                 new ProductModel(
                     "nimcha",
@@ -84,7 +90,8 @@ public sealed class MarketingServiceTests : IAsyncLifetime
         await using (var db = database.NewContext())
             saved = await Services(db).Service.SaveDraftAsync(null, Input() with { Composition = recipe }, default);
         await using var fresh = database.NewContext();
-        var (repository, _, service) = Services(fresh);
+        var service = Services(fresh).Service;
+        var repository = new PostRepository(fresh);
         ((await repository.FindDraftAsync(saved.Id, default))!.Composition).Should().Be(recipe);
         var changedRecipe = recipe with { Subtitle = "Updated supporting text", OffsetX = -0.04 };
         await service.SaveDraftAsync(
@@ -105,7 +112,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
             Input() with { Composition = new("Title", "", null, BoundMediaIds: ["front"]) },
             default);
         await using var reopened = database.NewContext();
-        ((await new MarketingRepository(reopened).FindDraftAsync(bound.Id, default))!.Composition!.BoundMediaIds!)
+        ((await new PostRepository(reopened).FindDraftAsync(bound.Id, default))!.Composition!.BoundMediaIds!)
             .Should()
             .Equal(["front"]);
         await FluentActions
@@ -157,9 +164,10 @@ public sealed class MarketingServiceTests : IAsyncLifetime
             "rendered");
         var now = DateTimeOffset.UtcNow;
         await repository.EnqueueAsync(
-            new("secret-job", "card", "local", "Nimcha in bone", "nimcha", "queued", now, [], null),
+            new("secret-job", GenerationJobType.Card, "local", "Nimcha in bone", "nimcha", GenerationJobStatus.Queued,
+                now, [], null),
             MarketingJson.Write(new CardRenderPayload("<html></html>", "t02-bone")), null, default);
-        var claim = await repository.ClaimAsync(now, TimeSpan.FromMinutes(1), default);
+        var claim = await repository.ClaimAsync(GenerationJobType.Card, now, TimeSpan.FromMinutes(1), default);
         await repository.CompleteAsync(claim!, ["rendered"], default);
         await service.ExportAtlasAsync(["rendered"], default);
         var item = cards.AtlasItems!.Should().ContainSingle().Which;
@@ -194,11 +202,11 @@ public sealed class MarketingServiceTests : IAsyncLifetime
                 db).Repository.EnqueueAsync(
                     new(
                         "access-job",
-                        "card",
+                        GenerationJobType.Card,
                         "local",
                         "Title",
                         "nimcha",
-                        "queued",
+                        GenerationJobStatus.Queued,
                         DateTimeOffset.UtcNow.AddSeconds(-1),
                         [],
                         null),
@@ -209,7 +217,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
 
         var job = await RunWorkerUntilFinishedAsync(operations);
 
-        job.Status.Should().Be("failed");
+        job.Status.Should().Be(GenerationJobStatus.Failed);
         job.Message.Should().Contain("no longer has access");
     }
 
@@ -222,11 +230,11 @@ public sealed class MarketingServiceTests : IAsyncLifetime
                 db).Repository.EnqueueAsync(
                     new(
                         "kept-job",
-                        "card",
+                        GenerationJobType.Card,
                         "local",
                         "Title",
                         "nimcha",
-                        "queued",
+                        GenerationJobStatus.Queued,
                         DateTimeOffset.UtcNow.AddSeconds(-1),
                         [],
                         null),
@@ -253,19 +261,19 @@ public sealed class MarketingServiceTests : IAsyncLifetime
     {
         using var provider = new ServiceCollection()
             .AddScoped(_ => database.NewContext())
-            .AddScoped<IMarketingRepository, MarketingRepository>()
+            .AddScoped<IGenerationJobRepository, GenerationJobRepository>()
             .AddScoped<IAssetService>(
                 services => Services(services.GetRequiredService<OcharoMarketingDbContext>()).Assets)
             .AddSingleton<ICardRenderingService>(cards).BuildServiceProvider();
-        using var worker = new GenerationWorker(provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<GenerationWorker>.Instance, new WorkerHealthService(TimeProvider.System), operations,
+        using var worker = new GenerationBackgroundService(provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GenerationBackgroundService>.Instance, new WorkerHealthService(TimeProvider.System), operations,
             TimeProvider.System, MarketingPostgres.NoStore());
         await worker.StartAsync(default);
         try
         {
             return await PollingExtensions.UntilAsync(
                 SingleJobAsync,
-                job => job.Status is not ("queued" or "running"),
+                job => job.Status is not (GenerationJobStatus.Queued or GenerationJobStatus.Running),
                 TimeSpan.FromSeconds(5),
                 TimeSpan.FromMilliseconds(25));
         }
@@ -276,7 +284,7 @@ public sealed class MarketingServiceTests : IAsyncLifetime
     private async Task<GenerationJobModel> SingleJobAsync()
     {
         await using var check = database.NewContext();
-        return (await new MarketingRepository(check).GetJobsAsync(default)).Should().ContainSingle().Which;
+        return (await new MarketingRepository(check).GetLatestJobsAsync(100, default)).Should().ContainSingle().Which;
     }
 
     [Theory]
@@ -291,26 +299,28 @@ public sealed class MarketingServiceTests : IAsyncLifetime
         await using (var db = database.NewContext())
             await Services(
                 db).Repository.EnqueueAsync(
-                    new("worker-job", "card", "local", "Title", "nimcha", "queued", DateTimeOffset.UtcNow, [], null),
+                    new("worker-job", GenerationJobType.Card, "local", "Title", "nimcha", GenerationJobStatus.Queued,
+                        DateTimeOffset.UtcNow, [], null),
                 MarketingJson.Write(new CardRenderPayload("<html></html>", "t02-bone")), null, default);
         using var provider = new ServiceCollection()
             .AddScoped(_ => database.NewContext())
-            .AddScoped<IMarketingRepository, MarketingRepository>()
+            .AddScoped<IGenerationJobRepository, GenerationJobRepository>()
             .AddScoped<IAssetService>(
                 services => Services(services.GetRequiredService<OcharoMarketingDbContext>()).Assets)
             .AddSingleton<ICardRenderingService>(cards).BuildServiceProvider();
-        using var worker = new GenerationWorker(provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<GenerationWorker>.Instance, new WorkerHealthService(TimeProvider.System), Operations(),
+        using var worker = new GenerationBackgroundService(provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GenerationBackgroundService>.Instance,
+            new WorkerHealthService(TimeProvider.System), Operations(),
             TimeProvider.System, MarketingPostgres.NoStore());
         await worker.StartAsync(default);
         try
         {
             var job = await PollingExtensions.UntilAsync(
                 SingleJobAsync,
-                job => job.Status == "failed",
+                job => job.Status == GenerationJobStatus.Failed,
                 TimeSpan.FromSeconds(5),
                 TimeSpan.FromMilliseconds(20));
-            job.Status.Should().Be("failed");
+            job.Status.Should().Be(GenerationJobStatus.Failed);
             job.Message
                 .Should()
                 .Be(controlled ? guidance : "Local rendering failed. Check renderer setup and retry the card.");
@@ -319,19 +329,24 @@ public sealed class MarketingServiceTests : IAsyncLifetime
     }
 
     private (
-        MarketingRepository Repository,
+        GenerationJobRepository Repository,
         LocalAssetService Assets,
         MarketingService Service) Services(OcharoMarketingDbContext db)
     {
-        var repository = new MarketingRepository(db);
+        var posts = new PostRepository(db);
+        var storedAssets = new AssetRepository(db);
+        var jobs = new GenerationJobRepository(db);
         var assets = new LocalAssetService(
-            repository,
+            storedAssets,
+            posts,
             new LocalFileBlobRepository(blobRoot),
             Options.Create(new MarketingOptions()));
-        return (repository, assets, new MarketingService(repository, assets, cards, TimeProvider.System));
+        return (jobs, assets, new MarketingService(
+            posts, new ProductRepository(db), storedAssets, assets, cards, TimeProvider.System));
     }
 
-    private static DraftInput Input() => new("Nimcha", "nimcha", "t02-bone", "en", "Caption", ["instagram"]);
+    private static DraftInput Input() =>
+        new("Nimcha", "nimcha", "t02-bone", LocaleType.En, "Caption", [ChannelType.Instagram]);
 
     private sealed class CapturingCards : ICardRenderingService
     {

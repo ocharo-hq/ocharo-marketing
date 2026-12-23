@@ -77,6 +77,8 @@ services:
         Identity:Client:CookieName: { default: __Host-ocharo-marketing }
         Identity:Client:SignalUrl: { from: { repository: platform, key: Identity:Server:Clients:3:SignalUrl } }
         Identity:Client:PostSignOutRedirectPath: { default: "/" }
+        # Marketing's audience for the Blog's enquiry relay, whose service token earns it the relay's own rate limit.
+        Identity:Resource:Uri: { from: Sites:marketing:Url }
         Marketing:OrganizationId: { required: true }         # Ocharo's organization id in that environment's Identity
         # The Catalogue and Blog origins the catalogue sync and story picker read, each linked to its site.
         Marketing:CatalogueBaseUrl: { from: { repository: platform, key: Sites:catalogue:Url } }

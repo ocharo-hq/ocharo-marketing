@@ -15,12 +15,7 @@ using WoD.Sdk.Beta.Be.Testing.Containers.Postgres;
 
 namespace OcharoMarketing.Tests.Support;
 
-/// <summary>
-/// One PostgreSQL 18 container for the test run (the be sdk's <see cref="PostgresFixture"/>), and a database per test
-/// copied from a template that Marketing's own <c>migrate</c> verb brought current: the <c>marketing</c> and
-/// <c>distributed_cache</c> sets exactly as a deploy applies them, never an EF-generated schema. Identity's set is a
-/// stand-in (<c>IdentityStub/</c>) holding <see cref="Member"/> and the test organizations, as Studio's tests host it.
-/// </summary>
+/// <summary>Runs one PostgreSQL 18 container, and copies a database per test from a migrated template.</summary>
 /// <remarks>Each copy is dropped when its test ends; the reaper removes the container when the run ends.</remarks>
 internal static class MarketingPostgres
 {
@@ -28,7 +23,7 @@ internal static class MarketingPostgres
     public const string OwnerInstance = "ocharo-marketing@test";
 
     /// <summary>An Identity account the stand-in set holds, for a job someone asked for.</summary>
-    public static readonly Guid Member = Guid.Parse("5b0c6a8e-1f2d-4c3b-9a7e-6d5f4e3c2b1a");
+    public static readonly Guid Member = Guid.Parse(MarketingTestIdentity.MemberId);
 
     /// <summary>The organizations the stand-in set holds: the bound test organization and the outsider's.</summary>
     public static readonly Guid[] Organizations =
@@ -39,8 +34,7 @@ internal static class MarketingPostgres
     private static PostgresFixture? server;
     private static Exception? failure;
 
-    /// <summary>Creates a database of its own at the current level of every set, and returns its connection
-    /// string.</summary>
+    /// <summary>Creates a database at the current level of every set and returns its connection string.</summary>
     public static async Task<string> CreateDatabaseAsync()
     {
         var root = await ServerAsync();
@@ -79,8 +73,7 @@ internal static class MarketingPostgres
             Path.Combine(Path.GetTempPath(), "ocharo-marketing-no-store", Guid.NewGuid().ToString("N") + ".db")),
         TimeProvider.System);
 
-    /// <summary>Runs Marketing's own verb on the real host composition, as a deployed image does, and captures its
-    /// streams.</summary>
+    /// <summary>Runs Marketing's own verb on the real host composition and captures its streams.</summary>
     public static async Task<(int Exit, string Output, string Error)> RunVerbAsync(
         IReadOnlyDictionary<string, string?> settings, params string[] args)
     {
@@ -137,9 +130,7 @@ internal static class MarketingPostgres
         }
     }
 
-    /// <summary>Creates the database when missing and applies the stand-in for Identity's set, holding
-    /// <see cref="Member"/> and <see cref="Organizations"/>, as a product database holds Identity's before Marketing's
-    /// step.</summary>
+    /// <summary>Creates the database when missing and applies the stand-in for Identity's set.</summary>
     public static async Task ApplyIdentityStubAsync(string connectionString)
     {
         var services = new ServiceCollection().AddLogging();

@@ -3,10 +3,8 @@ using OcharoMarketing.Infrastructure.Import;
 
 namespace OcharoMarketing.Api.Import;
 
-/// <summary>Answers Marketing's data routes 503 with the problem <c>code: import_pending</c> while the SQLite store an
-/// earlier release kept waits for <c>import-sqlite</c> (<see cref="SqliteImportGate"/>).</summary>
-/// <remarks>Health, service status, runtime config, the Identity session routes and the SPA stay open, so the deploy's
-/// checks pass and the desk can say why it waits. The public inquiry form is a data route: it writes.</remarks>
+/// <summary>Answers the data routes 503 <c>import_pending</c> while an earlier SQLite store waits.</summary>
+/// <remarks>Health, status, runtime config, session routes and the SPA stay open, so a deploy's checks pass.</remarks>
 public sealed class ImportPendingMiddleware(RequestDelegate next, SqliteImportGate gate)
 {
     public async Task InvokeAsync(HttpContext context)
@@ -22,8 +20,7 @@ public sealed class ImportPendingMiddleware(RequestDelegate next, SqliteImportGa
         await next(context);
     }
 
-    /// <summary>Whether a request reads or writes Marketing's records: a private route, or anything under
-    /// <c>/api/public/</c>.</summary>
+    /// <summary>Whether a request reads or writes records: a private route or one under <c>/api/public/</c>.</summary>
     private static bool IsDataRoute(HttpRequest request) =>
         MarketingAccess.IsPrivate(request)
         || (request.Path.Value ?? "/").StartsWith("/api/public/", StringComparison.OrdinalIgnoreCase);

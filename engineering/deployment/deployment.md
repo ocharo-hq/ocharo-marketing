@@ -1,6 +1,6 @@
 # Local Ocharo Marketing runtime
 
-*Last updated: 2026-11-04*
+*Last updated: 2026-12-23*
 
 ## Supported pilot
 
@@ -39,15 +39,15 @@ Machine values belong in the local file:
   },
   "Marketing": {
     "OrganizationId": "<Ocharo's organization id in that Identity>",
-    "PlatformBaseUrl": "https://localhost:8264"
+    "CatalogueBaseUrl": "https://localhost:8278"
   }
 }
 ```
 
-Startup refuses without the client block or `Marketing:OrganizationId`. Without `Marketing:PlatformBaseUrl`, catalogue
-sync falls back to the retained Catalogue pilot (`Marketing:CatalogueBaseUrl`) and published product verification for
-enquiries is unavailable. Provider credentials stay in environment or local secret configuration. A deployed target's
-settings mount as `appsettings.Target.json`.
+Startup refuses without the client block or `Marketing:OrganizationId`, and with a key the settings do not name. Without
+`Marketing:CatalogueBaseUrl`, a catalogue sync is refused and an enquiry's product stays unverified. Provider
+credentials stay in environment or local secret configuration. A deployed target's settings mount as
+`appsettings.Target.json`.
 
 On this host Node 24 lives at `/Users/max/.nvm/versions/node/v24.11.0/bin`. The system's default Node 20 does not meet the workspace engine requirement. Keep runtimes attached to managed sessions and inspect readiness before handing over their URLs.
 
@@ -71,7 +71,7 @@ Draft revisions also preserve title, subtitle, fabric selection, scale and place
 
 Provider configuration is server-side under `Providers:OpenAi`, `Providers:Gemini`, `Providers:Telegram`, `Providers:X`, `Providers:Instagram`, and `Providers:WhatsApp`. All provider options default disabled. Store credentials in environment or local secret configuration, never tracked files. HTTP provider logging and redirects are disabled.
 
-Image and text preparation run only after explicit configuration and a user command. No live provider was invoked during implementation verification. Social adapters exist, but schedules remain manual planned entries in this pilot. `Marketing:EnableLivePublishing` defaults false and does not enable an unimplemented delivery worker. Configured credentials are not proof of provider connectivity or publication.
+Image and text preparation run only after explicit configuration and a user command. No live provider was invoked during implementation verification. A plan goes out only after an operator queues it on a verified connection, while `Marketing:EnableLivePublishing` is on; it defaults to false. At a stop, a post being sent gets `Marketing:Publication:ShutdownGrace` (5 s) to end, else it is kept as `unknown` for a person to settle. Configured credentials are not proof of provider connectivity or publication.
 
 ## Wheelhouse
 

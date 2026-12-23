@@ -3,31 +3,19 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Npgsql;
 using NpgsqlTypes;
+using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 
 namespace OcharoMarketing.Persistence.Import;
 
-/// <summary>Copies the SQLite store an earlier release kept into the <c>marketing</c> schema once, proves the copy,
-/// then retires the store's files.</summary>
-/// <remarks>
-///   - opens the store read-only; reads the tables <see cref="SqliteImportTables"/> lists, and refuses one it does not
-///     know that holds rows, or a known table's unknown column that holds a value
-///   - copies every table in one PostgreSQL transaction, ids kept, under an advisory lock, then resets identity
-///     sequences
-///   - before copying, fails with exit <c>2</c>, rolled back, when a column keyed into Identity holds ids Identity does
-///     not hold: it names the table, the column and how many ids, never the ids
-///   - before committing, hashes each table from SQLite and from PostgreSQL read back in that transaction
-///     (<see cref="ImportDigest"/>); commits only when every table matches, else rolls back with exit <c>2</c>
-///   - refuses with exit <c>1</c>, before any write, a target that already holds rows unless they are exactly the
-///     store's (an import that committed but never retired the store), which it retires
-///   - after the commit, renames <c>marketing.db</c> and its <c>-wal</c>, <c>-shm</c> and <c>-journal</c> to
-///     <c>marketing.imported-{UTC yyyyMMddHHmmss}.db</c> and so on, the <c>.db</c> last; a name taken already
-///     gains <c>-2</c>, <c>-3</c> and so on after the stamp
-///   - a dry run does all of it, rolls back and renames nothing
-/// </remarks>
+/// <summary>Copies an earlier release's SQLite store into the schema once, proves the copy, then retires it.</summary>
+/// <remarks>One transaction: it commits only when every table's hash matches, and a dry run rolls back.</remarks>
 public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
 {
     private const string LockName = "ocharo-marketing:import-sqlite";
     private const string NothingToImport = "nothing-to-import";
+    private const string Staging = "pg_temp";
+    private const string PlanRepairScript = "Migrations/003-closed-vocabularies-and-inquiries/Apply.sql";
+    private static readonly string[] PlanTables = ["schedules", "publication_operations"];
     private static readonly string[] Companions = ["-wal", "-shm", "-journal"];
 
     /// <summary>Runs the import of the store at <paramref name="sourcePath"/>.</summary>
@@ -68,6 +56,9 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                 return new(1, "refused", dryRun, name,
                     $"Table {MarketingSchema.Name}.{missing} is missing; run migrate first.", [], []);
 
+            stage = "repairing the plans";
+            (source, var repairs) = await RepairPlansAsync(connection, source, ct);
+
             stage = "reading the target";
             var existing = await DigestTargetAsync(connection, ct);
             if (existing.Any(table => table.Digest.Rows > 0))
@@ -92,7 +83,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
             foreach (var table in source)
             {
                 stage = $"copying {table.Table.Target}";
-                await CopyAsync(connection, table, ct);
+                await CopyAsync(connection, MarketingSchema.Name, table, ct);
             }
             stage = "resetting identity sequences";
             await ResetSequencesAsync(connection, ct);
@@ -108,16 +99,17 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
             if (dryRun)
             {
                 await transaction.RollbackAsync(ct);
-                return new(0, "verified", dryRun, name, null, tables, []);
+                return new(0, "verified", dryRun, name, null, tables, []) { Repairs = repairs };
             }
 
             stage = "committing";
             await transaction.CommitAsync(ct);
-            return Retire(sourcePath, "imported", tables);
+            return Retire(sourcePath, "imported", tables) with { Repairs = repairs };
         }
         catch (PostgresException exception)
         {
-            var reason = $"PostgreSQL {exception.SqlState} while {stage}; rolled back.";
+            var rule = exception.ConstraintName is { Length: > 0 } constraint ? $" ({constraint})" : string.Empty;
+            var reason = $"PostgreSQL {exception.SqlState}{rule} while {stage}; rolled back.";
             return new(2, "failed", dryRun, name, reason, [], []);
         }
         catch (NpgsqlException)
@@ -196,22 +188,26 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
             }
             var columns = Strings(connection, $"SELECT name FROM pragma_table_info('{table.Source}')")
                 .ToHashSet(StringComparer.Ordinal);
-            foreach (var extra in columns.Where(column => table.Columns.All(known => known.Source != column)))
+            var stored = SqliteImportTables.All.Where(other => other.Source == table.Source)
+                .SelectMany(other => other.Columns).Where(column => column.Expression is null)
+                .Select(column => column.Source).ToHashSet(StringComparer.Ordinal);
+            foreach (var extra in columns.Where(column => !stored.Contains(column)))
             {
                 var holding = $"SELECT COUNT(*) FROM {Quote(table.Source)} WHERE {Quote(extra)} IS NOT NULL";
                 if (Count(connection, holding) > 0)
                     throw new SourceRefusedException(
                         $"The store's column {table.Source}.{extra} holds values the import does not know.");
             }
-            var lacking = table.Columns.FirstOrDefault(
-                column => !columns.Contains(column.Source) && !column.IsNullable);
+            var lacking = table.Columns.FirstOrDefault(column =>
+                column.Expression is null && !columns.Contains(column.Source) && !column.IsNullable);
             if (lacking is not null)
                 throw new SourceRefusedException(
                     $"The store's table {table.Source} lacks its column {lacking.Source}.");
 
-            var read = table.Columns.Select(column => columns.Contains(column.Source) ? Quote(column.Source) : "NULL");
+            var read = table.Columns.Select(column => column.Expression
+                ?? (columns.Contains(column.Source) ? Quote(column.Source) : "NULL"));
             using var command = connection.CreateCommand();
-            command.CommandText = $"SELECT {string.Join(", ", read)} FROM {Quote(table.Source)}";
+            command.CommandText = $"SELECT {string.Join(", ", read)} FROM {table.From ?? Quote(table.Source)}";
             using var reader = command.ExecuteReader();
             var rows = new List<object?[]>();
             while (reader.Read())
@@ -234,9 +230,9 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         var value = reader.GetValue(index);
         switch (column.Kind)
         {
-            case ImportColumnKind.Text when value is string text:
+            case ImportColumnType.Text when value is string text:
                 return text;
-            case ImportColumnKind.Document when value is string document:
+            case ImportColumnType.Document when value is string document:
                 try
                 {
                     using var _ = JsonDocument.Parse(document);
@@ -246,17 +242,19 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                     throw Refused(table, column, "holds a value that is not JSON");
                 }
                 return document;
-            case ImportColumnKind.Integer when value is long number:
+            case ImportColumnType.Integer when value is long number:
                 return number is >= int.MinValue and <= int.MaxValue
                     ? number
                     : throw Refused(table, column, "holds a number beyond a 32-bit integer");
-            case ImportColumnKind.UnixMilliseconds when value is long milliseconds:
+            case ImportColumnType.Boolean when value is 0L or 1L:
+                return value;
+            case ImportColumnType.UnixMilliseconds when value is long milliseconds:
                 return milliseconds is >= -62_135_596_800_000 and <= 253_402_300_799_999
                     ? milliseconds * 1000
                     : throw Refused(table, column, "holds an instant out of range");
-            case ImportColumnKind.IdentityId when value is string text:
+            case ImportColumnType.IdentityId when value is string text:
                 return Guid.TryParse(text, out var id) ? id.ToString("D") : text;
-            case ImportColumnKind.OffsetText when value is string text && DateTimeOffset.TryParse(
+            case ImportColumnType.OffsetText when value is string text && DateTimeOffset.TryParse(
                 text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at):
                 return Microseconds(at.UtcDateTime);
             default:
@@ -264,14 +262,65 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         }
     }
 
-    /// <summary>Copies one table's rows by binary COPY, keeping every id.</summary>
-    private static async Task CopyAsync(NpgsqlConnection connection, SourceTable table, CancellationToken ct)
+    /// <summary>Repairs plans and their deliveries by migration 003's own statements, in temporary tables.</summary>
+    /// <returns>The store's tables with the repaired rows, and what changed; none when nothing did.</returns>
+    private static async Task<(IReadOnlyList<SourceTable> Source, string? Repairs)> RepairPlansAsync(
+        NpgsqlConnection connection, IReadOnlyList<SourceTable> source, CancellationToken ct)
+    {
+        var plans = PlanTables.Select(name => source.Single(table => table.Table.Target == name)).ToArray();
+        foreach (var table in plans)
+        {
+            await ExecuteAsync(connection, $"CREATE TEMP TABLE {table.Table.Target} AS SELECT {Columns(table.Table)} "
+                + $"FROM {MarketingSchema.Name}.{table.Table.Target} WITH NO DATA", ct);
+            await CopyAsync(connection, Staging, table, ct);
+        }
+
+        await ExecuteAsync(connection, await PlanRepairAsync(ct), ct);
+
+        var repaired = new Dictionary<string, SourceTable>(StringComparer.Ordinal);
+        foreach (var (table, _) in plans)
+            repaired[table.Target] = new(table, await ReadRowsAsync(connection, Staging, table, ct));
+        await ExecuteAsync(connection, $"DROP TABLE {Staging}.schedules, {Staging}.publication_operations; "
+            + $"DROP FUNCTION {Staging}.settle_cancelled_plans()", ct);
+
+        var changed = plans.Select(table => CountChanged(table, repaired[table.Table.Target])).ToArray();
+        return (
+            source.Select(table => repaired.GetValueOrDefault(table.Table.Target, table)).ToArray(),
+            changed.Sum() == 0
+                ? null
+                : $"Repaired as migration 003 does: {changed[0]} plan(s), {changed[1]} delivery(ies).");
+    }
+
+    /// <summary>Reads the part of migration 003 that repairs plans, over the temporary tables.</summary>
+    private static async Task<string> PlanRepairAsync(CancellationToken ct)
+    {
+        await using var script = typeof(SqliteImporter).Assembly.GetManifestResourceStream(PlanRepairScript)
+            ?? throw new InvalidOperationException($"{PlanRepairScript} is not embedded.");
+        using var reader = new StreamReader(script);
+        var sql = await reader.ReadToEndAsync(ct);
+        var start = sql.IndexOf("-- plans:begin", StringComparison.Ordinal);
+        var end = sql.IndexOf("-- plans:end", StringComparison.Ordinal);
+        if (start < 0 || end < start)
+            throw new InvalidOperationException($"{PlanRepairScript} marks no plan repair.");
+        return sql[start..end].Replace(MigrationConstants.SchemaPlaceholder, Staging, StringComparison.Ordinal);
+    }
+
+    /// <summary>Counts the rows whose status a repair changed.</summary>
+    private static int CountChanged(SourceTable before, SourceTable after)
+    {
+        var status = before.Table.Columns.Select(column => column.Target).ToList().IndexOf("status");
+        var statuses = before.Rows.ToDictionary(row => row[0]!, row => row[status]);
+        return after.Rows.Count(row => !Equals(statuses[row[0]!], row[status]));
+    }
+
+    /// <summary>Copies one table's rows by binary COPY to its place in a schema, keeping every id.</summary>
+    private static async Task CopyAsync(
+        NpgsqlConnection connection, string schema, SourceTable table, CancellationToken ct)
     {
         if (table.Rows.Count == 0)
             return;
-        var columns = string.Join(", ", table.Table.Columns.Select(column => column.Target));
         await using var copy = await connection.BeginBinaryImportAsync(
-            $"COPY {MarketingSchema.Name}.{table.Table.Target} ({columns}) FROM STDIN (FORMAT BINARY)", ct);
+            $"COPY {schema}.{table.Table.Target} ({Columns(table.Table)}) FROM STDIN (FORMAT BINARY)", ct);
         foreach (var row in table.Rows)
         {
             await copy.StartRowAsync(ct);
@@ -281,10 +330,11 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                 var task = (value, table.Table.Columns[index].Kind) switch
                 {
                     (null, _) => copy.WriteNullAsync(ct),
-                    (string text, ImportColumnKind.Document) => copy.WriteAsync(text, NpgsqlDbType.Jsonb, ct),
-                    (string id, ImportColumnKind.IdentityId) => copy.WriteAsync(Guid.Parse(id), NpgsqlDbType.Uuid, ct),
+                    (string text, ImportColumnType.Document) => copy.WriteAsync(text, NpgsqlDbType.Jsonb, ct),
+                    (string id, ImportColumnType.IdentityId) => copy.WriteAsync(Guid.Parse(id), NpgsqlDbType.Uuid, ct),
                     (string text, _) => copy.WriteAsync(text, NpgsqlDbType.Text, ct),
-                    (long number, ImportColumnKind.Integer) => copy.WriteAsync((int)number, NpgsqlDbType.Integer, ct),
+                    (long flag, ImportColumnType.Boolean) => copy.WriteAsync(flag == 1, NpgsqlDbType.Boolean, ct),
+                    (long number, ImportColumnType.Integer) => copy.WriteAsync((int)number, NpgsqlDbType.Integer, ct),
                     (long micros, _) => copy.WriteAsync(Instant(micros), NpgsqlDbType.TimestampTz, ct),
                     _ => throw new InvalidOperationException("A value holds no copyable form."),
                 };
@@ -294,8 +344,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         await copy.CompleteAsync(ct);
     }
 
-    /// <summary>Moves each identity column's sequence past the rows the copy kept, so the next insert never
-    /// collides.</summary>
+    /// <summary>Moves each identity column's sequence past the copied rows, so the next insert is free.</summary>
     private static async Task ResetSequencesAsync(NpgsqlConnection connection, CancellationToken ct)
     {
         var identities = new List<(string Table, string Column)>();
@@ -318,10 +367,8 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         }
     }
 
-    /// <summary>Counts, per column keyed into Identity, the distinct ids the referenced Identity table does not hold, a
-    /// text that is no uuid included; null when every id resolves.</summary>
-    /// <remarks>The foreign keys name the referenced tables, so the schema Identity's set claimed decides, never a
-    /// guess. The reason names the table, the column and the count, never an id.</remarks>
+    /// <summary>Counts, per column, the ids the referenced Identity table lacks; null when all resolve.</summary>
+    /// <remarks>The reason names the table, the column and the count, never an id.</remarks>
     private static async Task<string?> UnresolvedAsync(
         NpgsqlConnection connection, IReadOnlyList<SourceTable> source, CancellationToken ct)
     {
@@ -332,7 +379,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
             for (var index = 0; index < table.Table.Columns.Count; index++)
             {
                 var column = table.Table.Columns[index];
-                if (column.Kind != ImportColumnKind.IdentityId
+                if (column.Kind != ImportColumnType.IdentityId
                     || !references.TryGetValue(column.Target, out var target))
                     continue;
                 var ids = table.Rows.Select(row => row[index]).OfType<string>()
@@ -354,8 +401,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         return problems.Count == 0 ? null : string.Join("; ", problems) + "; rolled back.";
     }
 
-    /// <summary>Maps each column of a table that a foreign key keys into another table to that table's qualified
-    /// name.</summary>
+    /// <summary>Maps each column with a foreign key to the qualified name of the table it references.</summary>
     private static async Task<Dictionary<string, string>> ReferencesAsync(
         NpgsqlConnection connection, string table, CancellationToken ct)
     {
@@ -395,29 +441,40 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         var digests = new List<(ImportTable, ImportDigest)>();
         foreach (var table in SqliteImportTables.All)
         {
-            var columns = string.Join(", ", table.Columns.Select(column => column.Target));
-            await using var command = new NpgsqlCommand(
-                $"SELECT {columns} FROM {MarketingSchema.Name}.{table.Target}", connection);
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            var rows = new List<object?[]>();
-            while (await reader.ReadAsync(ct))
-            {
-                var row = new object?[table.Columns.Count];
-                for (var index = 0; index < row.Length; index++)
-                    row[index] = await reader.IsDBNullAsync(index, ct) ? null : table.Columns[index].Kind switch
-                    {
-                        ImportColumnKind.Integer => (long)reader.GetInt32(index),
-                        ImportColumnKind.IdentityId => reader.GetGuid(index).ToString("D"),
-                        ImportColumnKind.UnixMilliseconds or ImportColumnKind.OffsetText =>
-                            Microseconds(reader.GetFieldValue<DateTime>(index)),
-                        _ => reader.GetString(index),
-                    };
-                rows.Add(row);
-            }
+            var rows = await ReadRowsAsync(connection, MarketingSchema.Name, table, ct);
             digests.Add((table, ImportDigest.Of(table, rows)));
         }
         return digests;
     }
+
+    /// <summary>Reads one table's rows from a schema in canonical form.</summary>
+    private static async Task<IReadOnlyList<object?[]>> ReadRowsAsync(
+        NpgsqlConnection connection, string schema, ImportTable table, CancellationToken ct)
+    {
+        var read = $"SELECT {Columns(table)} FROM {schema}.{table.Target}";
+        await using var command = new NpgsqlCommand(read, connection);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var rows = new List<object?[]>();
+        while (await reader.ReadAsync(ct))
+        {
+            var row = new object?[table.Columns.Count];
+            for (var index = 0; index < row.Length; index++)
+                row[index] = await reader.IsDBNullAsync(index, ct) ? null : table.Columns[index].Kind switch
+                {
+                    ImportColumnType.Integer => (long)reader.GetInt32(index),
+                    ImportColumnType.Boolean => reader.GetBoolean(index) ? 1L : 0L,
+                    ImportColumnType.IdentityId => reader.GetGuid(index).ToString("D"),
+                    ImportColumnType.UnixMilliseconds or ImportColumnType.OffsetText =>
+                        Microseconds(reader.GetFieldValue<DateTime>(index)),
+                    _ => reader.GetString(index),
+                };
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    private static string Columns(ImportTable table) =>
+        string.Join(", ", table.Columns.Select(column => column.Target));
 
     /// <summary>Pairs the store's digests with the target's, table by table.</summary>
     private static IReadOnlyList<SqliteImportTableResult> Compare(

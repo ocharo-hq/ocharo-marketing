@@ -48,6 +48,7 @@ public sealed class ProviderIncrementTests
         (result.Identity?.AccountId).Should().Be("123");
         (result.Identity?.DestinationId).Should().Be("-100123");
         (result.Identity?.DisplayName).Should().Be("Test channel");
+        (result.Identity?.Username).Should().Be("test_channel");
         (result.Identity?.VerifiedAt).Should().Be(Now);
         (result.Identity?.Capabilities).Should().Equal(new[] { "text", "photo" });
         handler.Requests.Count.Should().Be(3);

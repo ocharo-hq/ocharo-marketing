@@ -1,6 +1,6 @@
 namespace OcharoMarketing.Application.Deliveries.Models;
 
-/// <summary>Defines safe durable delivery workflow data.</summary>
+/// <summary>Holds a publication's latest metrics, their history and the last read.</summary>
 public sealed record MetricCacheModel(
     string ScheduleId,
     MetricObservationModel[] Observations,

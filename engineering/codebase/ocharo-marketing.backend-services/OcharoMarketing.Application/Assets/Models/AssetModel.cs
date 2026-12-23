@@ -1,6 +1,6 @@
 namespace OcharoMarketing.Application.Assets.Models;
 
-/// <summary>Represents Asset data for the local marketing workflow.</summary>
+/// <summary>Represents an asset as the desk reads it.</summary>
 public sealed record AssetModel(
     string Id,
     string FileName,
@@ -9,4 +9,6 @@ public sealed record AssetModel(
     string Sha256,
     string Provenance,
     string Url,
-    string Role);
+    string Role,
+    DateTimeOffset? CreatedAt = null,
+    DateTimeOffset? ArchivedAt = null);

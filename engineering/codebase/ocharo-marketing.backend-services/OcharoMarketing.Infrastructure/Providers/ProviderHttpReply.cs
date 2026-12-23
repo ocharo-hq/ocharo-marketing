@@ -9,4 +9,5 @@ internal sealed record ProviderHttpReply(
     JsonElement? Json,
     string Code,
     string Message,
-    string? RequestId = null);
+    string? RequestId = null,
+    TimeSpan? RetryAfter = null);

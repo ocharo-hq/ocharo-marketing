@@ -1,7 +1,6 @@
 namespace OcharoMarketing.Application.Assets.Models;
 
-/// <summary>Where one asset's bytes come from for the asset route: a short-lived WoD Files link to redirect to
-/// (<paramref name="Location"/>), or the bytes of the local blob folder (<paramref name="Bytes"/>).</summary>
+/// <summary>Holds where an asset's bytes come from: a short-lived Files link, or the local blob's bytes.</summary>
 /// <param name="Asset">The asset.</param>
 /// <param name="Location">The Files link, valid for <see cref="LinkLifetime"/>; none for local bytes.</param>
 /// <param name="Bytes">The checked local bytes; none for a Files link.</param>

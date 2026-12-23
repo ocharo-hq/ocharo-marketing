@@ -1,20 +1,30 @@
+using System.Text.Json.Serialization;
 using OcharoMarketing.Application.Cards.Models;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Posts.Enums;
 
 namespace OcharoMarketing.Application.Posts.Models;
 
-/// <summary>Represents Draft data for the local marketing workflow.</summary>
+/// <summary>Represents a draft as the desk reads it.</summary>
 public sealed record DraftModel(
     string Id,
     string Title,
     string ProductId,
     string PresetId,
-    string Locale,
+    LocaleType Locale,
     string Caption,
-    string[] Channels,
+    ChannelType[] Channels,
     string[] MediaIds,
     int Revision,
     int? ApprovedRevision,
-    string Status,
+    DraftStatus Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    CardRecipeModel? Composition = null);
+    CardRecipeModel? Composition = null,
+    DateTimeOffset? ArchivedAt = null)
+{
+    /// <summary>Gets the channel limits the post breaks; the answer to a save or a single read carries them.</summary>
+    /// <remarks>Never stored: a limit is the channel's, not the draft's.</remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ChannelBreachModel>? LimitBreaches { get; init; }
+}

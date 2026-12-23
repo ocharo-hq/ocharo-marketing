@@ -3,12 +3,13 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Core;
+using OcharoMarketing.Domain.Core.Enums;
 
 namespace OcharoMarketing.Infrastructure.Providers.Brokers;
 
 /// <summary>Publishes X text or one image with identity-bound, expiring upload checkpoints.</summary>
-/// <remarks>Every side effect is checkpointed before dispatch; partial or missing receipts prohibit blind
-/// replay.</remarks>
+/// <remarks>Every side effect is checkpointed before dispatch; a missing receipt prohibits a blind replay.</remarks>
 public sealed class XSocialPublishingBroker(
     HttpClient client, XProviderOptions options, TimeProvider? timeProvider = null) : ISocialPublishingBroker
 {
@@ -30,12 +31,12 @@ public sealed class XSocialPublishingBroker(
                 "account_unverified",
                 "Configured X user identity must match the publication destination.");
         if (string.IsNullOrWhiteSpace(input.Text)
-            || input.Text.EnumerateRunes().Count() > 280
+            || !ChannelLimits.Of(ChannelType.X).Fits(input.Text, input.Media is { Count: > 0 })
             || input.Template is not null)
             return Result(
                 BrokerOutcome.Rejected,
                 "invalid_text",
-                "X text must contain at most 280 characters; provider weighting also applies.");
+                "X text must weigh at most 280 characters, as X counts them.");
         if (input.Media is { Count: > 1 })
             return Result(
                 BrokerOutcome.Unsupported,
@@ -48,7 +49,10 @@ public sealed class XSocialPublishingBroker(
                 "reconcile_required",
                 "Existing X dispatch receipts require reconciliation before another publication.");
         if (cancellationToken.IsCancellationRequested)
-            return Result(BrokerOutcome.Rejected, "cancelled_before_send", "Operation cancelled before dispatch.");
+            return Result(
+                BrokerOutcome.Unavailable,
+                ProviderHttpTransport.StoppedCode,
+                "The service stopped before the request.");
         if (input.SaveCheckpointAsync is null)
             return Result(BrokerOutcome.Rejected, "checkpoint_required", "Persist each X dispatch before sending.");
 
@@ -87,7 +91,7 @@ public sealed class XSocialPublishingBroker(
                 return new(uploaded.Outcome, Provider, uploaded.Code, uploaded.Message,
                     uploaded.Outcome == BrokerOutcome.Ambiguous
                         ? uploadDispatch with { Stage = "media_upload_unknown" }
-                        : uploadDispatch);
+                        : uploadDispatch, uploaded.RetryAfter);
             if (
                 uploaded.Json is not { } uploadRoot
                     || !ProviderReadEvidence.TryObject(uploadRoot, "data", out var uploadData)
@@ -148,10 +152,13 @@ public sealed class XSocialPublishingBroker(
         request.Content = JsonContent.Create(payload);
         var reply = await ProviderHttpTransport.SendAsync(client, request, true, cancellationToken);
         if (reply.Outcome != BrokerOutcome.Succeeded)
-            return new(reply.Outcome, Provider, reply.Code, reply.Message,
-                reply.Outcome == BrokerOutcome.Ambiguous
-                    ? finalDispatch with { Stage = "publication_unknown" }
-                    : finalDispatch);
+            return new(reply.Outcome, Provider, reply.Code, reply.Message, reply.Outcome switch
+            {
+                BrokerOutcome.Ambiguous => finalDispatch with { Stage = "publication_unknown" },
+                // The upload stays usable: the next attempt resumes from it instead of uploading again.
+                BrokerOutcome.Unavailable => checkpoint,
+                _ => finalDispatch,
+            }, reply.RetryAfter);
         if (reply.Json is not { } root || !ProviderReadEvidence.TryObject(root, "data", out var data)
             || ProviderHttpTransport.Id(data, "id") is not { } id || !ProviderInput.IsNumericId(id))
             return new(BrokerOutcome.Ambiguous, Provider, "missing_receipt",

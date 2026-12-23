@@ -1,6 +1,6 @@
 namespace OcharoMarketing.Application.Generations.Models;
 
-/// <summary>Represents ImageGeneration data for the local marketing workflow.</summary>
+/// <summary>Carries what an image is generated from: the provider, the prompt and the references.</summary>
 public sealed record ImageGenerationInput(
     string Provider,
     string Prompt,

@@ -47,7 +47,7 @@ public sealed class XAccountVerificationBroker(
         return new(BrokerOutcome.Succeeded, Provider, "verified", "Configured X user identity verified.",
             new(id, id, ProviderReadEvidence.DisplayName(ProviderHttpTransport.Text(data, "name"),
                 ProviderReadEvidence.DisplayName(ProviderHttpTransport.Text(data, "username"), id)),
-                capabilities, clock.GetUtcNow()));
+                capabilities, clock.GetUtcNow(), ProviderHttpTransport.Text(data, "username")));
     }
 
     private ProviderVerificationResult Result(BrokerOutcome outcome, string code, string message)

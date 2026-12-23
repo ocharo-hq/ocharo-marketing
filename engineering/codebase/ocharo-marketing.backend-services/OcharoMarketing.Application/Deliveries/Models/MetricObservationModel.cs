@@ -1,6 +1,6 @@
 namespace OcharoMarketing.Application.Deliveries.Models;
 
-/// <summary>Defines safe durable delivery workflow data.</summary>
+/// <summary>Records one metric of a publication, as its provider answered it.</summary>
 public sealed record MetricObservationModel(
     string Id,
     string ScheduleId,

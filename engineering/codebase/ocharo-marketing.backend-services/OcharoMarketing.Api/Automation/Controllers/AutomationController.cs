@@ -1,7 +1,10 @@
+using OcharoMarketing.Api.Access;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using OcharoMarketing.Application.Automation.Commands;
 using OcharoMarketing.Application.Automation.Models;
 using OcharoMarketing.Application.Automation.Queries;
+using OcharoMarketing.Domain.Core.Enums;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
@@ -13,6 +16,7 @@ namespace OcharoMarketing.Api.Automation.Controllers;
 public sealed class AutomationController(ISender sender) : ControllerBase
 {
     [HttpPost("catalogue/sync")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> SyncCatalogue(CancellationToken ct)
     {
         var result = await sender.SendAsync(new CatalogueSyncCommand(), ct);
@@ -43,6 +47,7 @@ public sealed class AutomationController(ISender sender) : ControllerBase
     }
 
     [HttpPut("automation")]
+    [WritePermission(MarketingAccess.ApprovePermission)]
     public async Task<IActionResult> Save(AutomationSettingsModel settings, CancellationToken ct)
     {
         var result = await sender.SendAsync(new AutomationSettingsSaveCommand { Settings = settings }, ct);
@@ -53,9 +58,15 @@ public sealed class AutomationController(ISender sender) : ControllerBase
     }
 
     [HttpPost("automation/fill")]
+    [WritePermission(MarketingAccess.ApprovePermission)]
     public async Task<IActionResult> Fill(FillInput input, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new PostingSlotsFillCommand { Days = input.Days }, ct);
+        var command = new PostingSlotsFillCommand
+        {
+            Days = input.Days,
+            WriteOperation = MarketingCaller.Operation(HttpContext, input.OperationId),
+        };
+        var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -63,9 +74,15 @@ public sealed class AutomationController(ISender sender) : ControllerBase
     }
 
     [HttpPost("automation/drafts")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> CreateDrafts(BulkDraftInput input, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new ProductDraftsCreateCommand { Input = input }, ct);
+        var command = new ProductDraftsCreateCommand
+        {
+            Input = input,
+            WriteOperation = MarketingCaller.Operation(HttpContext, input.OperationId),
+        };
+        var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -73,6 +90,7 @@ public sealed class AutomationController(ISender sender) : ControllerBase
     }
 
     [HttpPost("automation/caption")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> Caption(CaptionInput input, CancellationToken ct)
     {
         var query = new CaptionGetQuery { ProductId = input.ProductId, Locale = input.Locale };
@@ -86,7 +104,7 @@ public sealed class AutomationController(ISender sender) : ControllerBase
     [HttpGet("blog/stories")]
     public async Task<IActionResult> Stories(CancellationToken ct)
     {
-        var result = await sender.SendAsync(new BlogStoriesGetQuery(), ct);
+        var result = await sender.SendAsync(new BlogStoryGetAllQuery(), ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -94,15 +112,21 @@ public sealed class AutomationController(ISender sender) : ControllerBase
     }
 
     [HttpPost("blog/stories/draft")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> StoryDraft(StoryDraftInput input, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new BlogStoryDraftCreateCommand { Input = input }, ct);
+        var command = new BlogStoryDraftCreateCommand
+        {
+            Input = input,
+            WriteOperation = MarketingCaller.Operation(HttpContext, input.OperationId),
+        };
+        var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
             fail => this.ToProblem(fail.Error));
     }
 
-    public sealed record FillInput(int Days = 14);
-    public sealed record CaptionInput(string ProductId, string Locale);
+    public sealed record FillInput([property: JsonRequired] Guid OperationId, int Days = 14);
+    public sealed record CaptionInput(string ProductId, [property: JsonRequired] LocaleType Locale);
 }

@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Options;
 using OcharoMarketing.Application.Assets.Models;
+using OcharoMarketing.Application.Assets.Repositories;
 using OcharoMarketing.Application.Assets.Services;
 using OcharoMarketing.Application.Core;
+using OcharoMarketing.Application.Core.Constants;
 using OcharoMarketing.Application.Core.Errors;
-using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Posts.Models;
+using OcharoMarketing.Application.Posts.Repositories;
 using OcharoMarketing.Domain.Assets.Entities;
 using OcharoMarketing.Infrastructure.Core;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
@@ -12,13 +14,10 @@ using WoD.Sdk.Beta.Be.Storage.Core;
 
 namespace OcharoMarketing.Infrastructure.Assets.Services;
 
-/// <summary>Stores private immutable raster assets and exports an approved draft snapshot in the local blob folder. It
-/// serves
-/// a run with no WoD Files (<c>Files:BaseUrl</c> unset), and <see cref="FilesAssetService"/> reads through it the
-/// assets and
-/// exports made before Files until the migration fills their ids.</summary>
+/// <summary>Stores immutable raster assets and draft exports in the local blob folder.</summary>
 public sealed class LocalAssetService(
-    IMarketingRepository repository,
+    IAssetRepository repository,
+    IPostRepository posts,
     IBlobRepository blobs,
     IOptions<MarketingOptions> options) : IAssetService
 {
@@ -45,13 +44,13 @@ public sealed class LocalAssetService(
         var path = $"originals/{asset.Id}/{asset.Sha256}";
         using var input = new MemoryStream(bytes, false);
         await blobs.SaveAsync(path, input, asset.ContentType, ct);
-        await repository.SaveAssetAsync(asset, path, ct);
-        return asset;
+        // A parallel save of the same id may have won; its record answers, or refuses other bytes.
+        return AssetRules.Same(await repository.SaveAssetAsync(asset, path, ct), asset.Sha256);
     }
 
     public async Task<byte[]> ExportDraftAsync(string id, CancellationToken ct)
     {
-        var draft = await DraftExports.ApprovedAsync(repository, id, ct);
+        var draft = await DraftExports.ApprovedAsync(posts, id, ct);
         if (await ReadExportAsync(draft, ct) is { } stored) return stored;
         var result = await DraftExports.BuildAsync(draft, assetId => ReadAsync(assetId, ct));
         using var zip = new MemoryStream(result, false);
@@ -66,15 +65,20 @@ public sealed class LocalAssetService(
         if (string.IsNullOrEmpty(record.BlobPath))
             throw new AppException(
                 MarketingErrors.Conflict(
+                    ConflictReasonConstants.ImageUnavailable,
                     "The stored asset bytes are unavailable: they live in WoD Files, which this run does not use."));
         await using var stream = await blobs.OpenReadAsync(record.BlobPath, ct)
-            ?? throw new AppException(MarketingErrors.Conflict("The stored asset bytes are unavailable."));
+            ?? throw new AppException(MarketingErrors.Conflict(
+                ConflictReasonConstants.ImageUnavailable,
+                "The stored asset bytes are unavailable."));
         using var output = new MemoryStream();
         await stream.CopyToAsync(output, ct);
         var bytes = output.ToArray();
         if (bytes.LongLength != asset.ByteLength || AssetRules.Hash(bytes) != asset.Sha256)
             throw new AppException(
-                MarketingErrors.Conflict("Asset integrity failed. Restore the original before exporting."));
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.ImageUnavailable,
+                    "Asset integrity failed. Restore the original before exporting."));
         return new(asset, bytes);
     }
 

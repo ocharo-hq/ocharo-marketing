@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
-using OcharoMarketing.Application.Scanning;
+using OcharoMarketing.Api.Access;
 using OcharoMarketing.Application.Scanning.Commands;
+using OcharoMarketing.Application.Scanning.Models;
 using OcharoMarketing.Application.Scanning.Queries;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
@@ -15,7 +16,7 @@ public sealed class SourceAnalysisController(ISender sender) : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)
     {
-        var result = await sender.SendAsync(new SourceAnalysesGetQuery(), ct);
+        var result = await sender.SendAsync(new SourceAnalysisGetAllQuery(), ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -23,6 +24,7 @@ public sealed class SourceAnalysisController(ISender sender) : ControllerBase
     }
 
     [HttpPost]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> Analyze(SourceAnalysisInput input, CancellationToken ct)
     {
         var result = await sender.SendAsync(new SourceAnalysisCreateCommand { Input = input }, ct);
@@ -33,6 +35,7 @@ public sealed class SourceAnalysisController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id}/review")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> Review(
         string id,
         SourceReviewInput input,

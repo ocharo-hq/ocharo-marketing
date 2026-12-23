@@ -1,11 +1,12 @@
 using System.Net.Http.Json;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Core;
+using OcharoMarketing.Domain.Core.Enums;
 
 namespace OcharoMarketing.Infrastructure.Providers.Brokers;
 
 /// <summary>Integrates Instagram professional-account image publication.</summary>
-/// <remarks>Public JPEG hosting and durable container checkpoints are required; processing can remain
-/// pending.</remarks>
+/// <remarks>Needs public JPEG hosting and durable container checkpoints; processing can remain pending.</remarks>
 public sealed class InstagramSocialPublishingBroker(
     HttpClient client,
     InstagramProviderOptions options) : ISocialPublishingBroker
@@ -22,7 +23,9 @@ public sealed class InstagramSocialPublishingBroker(
                 BrokerOutcome.Rejected,
                 "not_enabled",
                 "Instagram requires explicit enablement, credentials, and a pinned Graph version.");
-        if (!ProviderInput.IsNumericId(input.DestinationId) || input.Text.Length > 2200 || input.Template is not null)
+        if (!ProviderInput.IsNumericId(input.DestinationId)
+            || !ChannelLimits.Of(ChannelType.Instagram).Fits(input.Text, hasPhoto: true)
+            || input.Template is not null)
             return Result(BrokerOutcome.Rejected, "invalid_input", "Instagram account or caption is invalid.");
         if (input.Media is not { Count: 1 })
             return Result(

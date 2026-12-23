@@ -1,22 +1,21 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using OcharoMarketing.Domain.Assets.Entities;
+using OcharoMarketing.Domain.Automation.Entities;
 using OcharoMarketing.Domain.Core.Entities;
+using OcharoMarketing.Domain.Core.Extensions;
 using OcharoMarketing.Domain.Deliveries.Entities;
 using OcharoMarketing.Domain.Generations.Entities;
+using OcharoMarketing.Domain.Inquiries.Entities;
 using OcharoMarketing.Domain.Posts.Entities;
 using OcharoMarketing.Domain.Products.Entities;
 using OcharoMarketing.Domain.Scanning;
+using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Naming;
 
 namespace OcharoMarketing.Persistence;
 
 /// <summary>Maps Marketing's revisions, assets and durable work onto the SQL-owned <c>marketing</c> schema.</summary>
-/// <remarks>
-///   - <c>Migrations/NNN-name/Apply.sql</c> owns the schema; EF never creates or alters it
-///   - the host adds snake_case naming, so <c>ExportFiles.DraftId</c> reads <c>export_files.draft_id</c>
-///   - documents are <c>jsonb</c>, and the entities' Unix milliseconds are UTC <c>timestamptz</c> instants
-///   - a job's requester is a <c>uuid</c> keyed into Identity's accounts and organizations
-/// </remarks>
+/// <remarks>The migration set's SQL owns the schema; EF Core only maps it and never creates or alters it.</remarks>
 public sealed class OcharoMarketingDbContext(DbContextOptions<OcharoMarketingDbContext> options) : DbContext(options)
 {
     private const string Document = "jsonb";
@@ -27,17 +26,17 @@ public sealed class OcharoMarketingDbContext(DbContextOptions<OcharoMarketingDbC
         milliseconds => DateTimeOffset.FromUnixTimeMilliseconds(milliseconds),
         instant => instant.ToUnixTimeMilliseconds());
 
-    /// <summary>Converts the entities' Identity ids, kept as strings, to the <c>uuid</c> keys the columns
-    /// hold.</summary>
+    /// <summary>Converts the entities' Identity ids, kept as strings, to the columns' <c>uuid</c> keys.</summary>
     private static readonly ValueConverter IdentityId = new ValueConverter<string, Guid>(
         id => Guid.Parse(id), id => id.ToString("D"));
 
     /// <summary>Writes an instant at offset zero, the only offset a <c>timestamptz</c> parameter takes.</summary>
-    private static readonly ValueConverter<DateTimeOffset, DateTimeOffset> Utc = new(
+    internal static readonly ValueConverter<DateTimeOffset, DateTimeOffset> Utc = new(
         instant => instant.ToUniversalTime(), instant => instant);
 
     public DbSet<ProductRecord> Products => Set<ProductRecord>();
     public DbSet<MetadataRecord> Metadata => Set<MetadataRecord>();
+    public DbSet<WriteOperationEntity> WriteOperations => Set<WriteOperationEntity>();
     public DbSet<AssetRecord> Assets => Set<AssetRecord>();
     public DbSet<ExportFileRecord> ExportFiles => Set<ExportFileRecord>();
     public DbSet<DraftRecord> Drafts => Set<DraftRecord>();
@@ -51,6 +50,12 @@ public sealed class OcharoMarketingDbContext(DbContextOptions<OcharoMarketingDbC
     public DbSet<MetricReadAttemptRecord> MetricReadAttempts => Set<MetricReadAttemptRecord>();
 
     public DbSet<SourceAnalysisRecord> SourceAnalyses => Set<SourceAnalysisRecord>();
+
+    public DbSet<InquiryEntity> Inquiries => Set<InquiryEntity>();
+    public DbSet<InquiryActivityEntity> InquiryActivities => Set<InquiryActivityEntity>();
+
+    public DbSet<AutomationSettingsEntity> AutomationSettings => Set<AutomationSettingsEntity>();
+    public DbSet<AnnouncedStoryEntity> AnnouncedStories => Set<AnnouncedStoryEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -81,12 +86,14 @@ public sealed class OcharoMarketingDbContext(DbContextOptions<OcharoMarketingDbC
         model.Entity<GenerationJobRecord>().HasKey(x => x.Id);
         model.Entity<GenerationJobRecord>().HasIndex(x => new { x.Status, x.CreatedAt });
 
+        model.ApplyConfigurationsFromAssembly(typeof(OcharoMarketingDbContext).Assembly);
         MapDocuments(model);
         MapInstants(model);
         model.Entity<GenerationJobRecord>().Property(x => x.RequestedBySubject).HasConversion(IdentityId)
             .HasColumnType("uuid");
         model.Entity<GenerationJobRecord>().Property(x => x.RequestedInOrganization).HasConversion(IdentityId)
             .HasColumnType("uuid");
+        model.ApplyEnumStringConversions(VocabularyExtensions.Style);
     }
 
     /// <summary>Maps every JSON document column onto <c>jsonb</c>.</summary>
@@ -108,8 +115,7 @@ public sealed class OcharoMarketingDbContext(DbContextOptions<OcharoMarketingDbC
         model.Entity<SourceAnalysisRecord>().Property(x => x.SourcesJson).HasColumnType(Document);
     }
 
-    /// <summary>Maps every instant onto a UTC <c>timestamptz</c>: the entities' Unix milliseconds through a
-    /// converter.</summary>
+    /// <summary>Maps every instant, kept as Unix milliseconds, onto a UTC <c>timestamptz</c>.</summary>
     private static void MapInstants(ModelBuilder model)
     {
         model.Entity<ScheduleRecord>().Property(x => x.ScheduledAt).HasConversion(UnixMilliseconds)
@@ -128,6 +134,11 @@ public sealed class OcharoMarketingDbContext(DbContextOptions<OcharoMarketingDbC
             .HasColumnType(Instant);
         model.Entity<MetricReadAttemptRecord>().Property(x => x.AttemptedAt).HasConversion(UnixMilliseconds)
             .HasColumnType(Instant);
+        model.Entity<ProductRecord>().Property(x => x.WithdrawnAt).HasConversion(Utc).HasColumnType(Instant);
+        model.Entity<AssetRecord>().Property(x => x.CreatedAt).HasConversion(Utc).HasColumnType(Instant);
+        model.Entity<AssetRecord>().Property(x => x.ArchivedAt).HasConversion(Utc).HasColumnType(Instant);
+        model.Entity<DraftRecord>().Property(x => x.UpdatedAt).HasConversion(Utc).HasColumnType(Instant);
+        model.Entity<DraftRecord>().Property(x => x.ArchivedAt).HasConversion(Utc).HasColumnType(Instant);
         model.Entity<SourceAnalysisRecord>().Property(x => x.CreatedAt).HasConversion(Utc).HasColumnType(Instant);
         model.Entity<SourceAnalysisRecord>().Property(x => x.UpdatedAt).HasConversion(Utc).HasColumnType(Instant);
         model.Entity<SourceAnalysisRecord>().Property(x => x.ReviewedAt).HasConversion(Utc).HasColumnType(Instant);

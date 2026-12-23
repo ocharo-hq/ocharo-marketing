@@ -17,15 +17,8 @@ public sealed record ImportDigest(int Rows, string Sha256)
         Indented = false,
     };
 
-    /// <summary>Hashes rows read from either side, each value already in its canonical .NET form: a string for text and
-    /// documents, a <see cref="long"/> for integers and for instants (microseconds since the Unix epoch), or
-    /// null.</summary>
-    /// <remarks>
-    ///   - each row is a JSON array of its values; a document is embedded with its object keys sorted (the last of a
-    ///     repeated key wins, as in <c>jsonb</c>) and its numbers in PostgreSQL <c>numeric</c>'s plain form, so a
-    ///     document reads alike before and after <c>jsonb</c> normalises it
-    ///   - rows sort by their key values' canonical text, ordinally, so neither side's collation decides the order
-    /// </remarks>
+    /// <summary>Hashes rows read from either side, each value already in its canonical .NET form.</summary>
+    /// <remarks>Rows sort by their keys' canonical text, ordinally, so neither side's collation decides.</remarks>
     /// <param name="table">The table the rows belong to.</param>
     /// <param name="rows">The rows, one value per column of <paramref name="table"/>.</param>
     /// <exception cref="JsonException">A document is not JSON.</exception>
@@ -62,7 +55,7 @@ public sealed record ImportDigest(int Rows, string Sha256)
                     case long number:
                         writer.WriteNumberValue(number);
                         break;
-                    case string text when table.Columns[index].Kind == ImportColumnKind.Document:
+                    case string text when table.Columns[index].Kind == ImportColumnType.Document:
                         using (var document = JsonDocument.Parse(text))
                             WriteDocument(writer, document.RootElement);
                         break;
@@ -118,8 +111,7 @@ public sealed record ImportDigest(int Rows, string Sha256)
         }
     }
 
-    /// <summary>Spells a JSON number as PostgreSQL <c>numeric</c> prints it: plain digits, no exponent, the input's
-    /// fractional digits less its exponent as the scale, and no negative zero.</summary>
+    /// <summary>Spells a JSON number as PostgreSQL <c>numeric</c> prints it: plain digits, no exponent.</summary>
     public static string Number(string raw)
     {
         var negative = raw.StartsWith('-');

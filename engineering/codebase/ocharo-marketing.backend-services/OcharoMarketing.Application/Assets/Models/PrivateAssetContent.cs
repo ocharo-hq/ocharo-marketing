@@ -1,4 +1,4 @@
 namespace OcharoMarketing.Application.Assets.Models;
 
-/// <summary>Represents PrivateAssetContent data for the local marketing workflow.</summary>
+/// <summary>Holds an asset with its checked bytes.</summary>
 public sealed record PrivateAssetContent(AssetModel Asset, byte[] Bytes);

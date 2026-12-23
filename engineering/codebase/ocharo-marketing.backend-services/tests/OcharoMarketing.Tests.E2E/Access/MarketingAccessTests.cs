@@ -14,12 +14,7 @@ using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 
 namespace OcharoMarketing.Tests.E2E.Access;
 
-/// <summary>
-/// Marketing signs in through Ocharo's Identity BFF: technical and <c>/api/public/</c> routes answer anonymously, the
-/// inquiry form with or without a session; every other API route and <c>/preview</c> needs a session of the bound
-/// organization, writes
-/// <c>marketing:edit</c> and approval writes <c>marketing:approve</c>.
-/// </summary>
+/// <summary>Covers who reaches which route: anonymous calls, members, editors and approvers.</summary>
 public sealed class MarketingAccessTests
 {
     private const string Inquiries = "/api/public/inquiries";

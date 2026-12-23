@@ -1,7 +1,6 @@
 namespace OcharoMarketing.Infrastructure.Providers;
 
-/// <summary>Configures explicitly enabled Telegram access with verified numeric account and destination
-/// bindings.</summary>
+/// <summary>Configures the opt-in Telegram access with verified account and destination ids.</summary>
 public sealed class TelegramProviderOptions
 {
     public bool Enabled { get; set; }

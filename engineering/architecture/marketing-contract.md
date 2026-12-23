@@ -1,6 +1,6 @@
 # Marketing implementation contract
 
-*Last updated: 2026-10-24*
+*Last updated: 2026-12-23*
 
 ## Scope
 
@@ -91,20 +91,33 @@ interface GenerationJob {
 
 | Endpoint | Request and response |
 |---|---|
-| `POST /drafts` | `{ title, productId, presetId, locale, caption, channels, mediaIds?, composition? }` → Draft |
-| `PUT /drafts/{id}` | Same fields + `expectedRevision` → Draft; stale write returns 409 |
+| `POST /drafts` | `{ operationId, title, productId, presetId, locale, caption, channels, mediaIds?, composition? }` → Draft |
+| `PUT /drafts/{id}` | Same fields without `operationId`, + `expectedRevision` → Draft; stale write returns 409 |
+| `POST /drafts/{id}/duplicate` | `{ operationId }` → Draft, a copy of the current revision |
 | `POST /drafts/{id}/approve` | `{ expectedRevision }` → Draft; approve displayed copy and selected output, not whole catalogue |
 | `POST /drafts/{id}/schedule` | `{ expectedRevision, channel, scheduledAt }` → Schedule; approved revision required |
-| `POST /schedules/{id}/cancel` | Empty body → Schedule; no unsend implication |
+| `GET /schedules/{id}` | Schedule, as the list shows it |
+| `POST /schedules/{id}/move` | `{ expectedScheduledAt, scheduledAt }` → Schedule; refused when the plan stands at another time than the person saw |
+| `POST /schedules/{id}/cancel` | `{ expectedScheduledAt }` → Schedule; no unsend implication |
 | `GET /drafts/{id}/export` | Approved current revision only → immutable ZIP with caption, manifest, selected image bytes |
 | `GET /assets/{id}` | Exact original bytes; local private route |
-| `POST /assets` | Multipart `file`, `provenance`, optional `role` → Asset |
+| `POST /assets` | Multipart `operationId`, `file`, `provenance`, optional `role` → Asset |
 | `POST /scan` | `{ text }` → `{ summary, suggestions: string[], issues: string[] }`; suggestions are never automatically accepted facts |
-| `POST /assist/text` | `{ prompt, operation, locale }` → `{ text, provider, model }`; unavailable config is explicit |
-| `POST /generation-jobs` | `{ provider, prompt, productId?, referenceAssetIds?, model? }` → GenerationJob |
+| `POST /assist/text` | `{ operationId, prompt, operation, locale }` → `{ text, provider, model }`; unavailable config is explicit |
+| `POST /generation-jobs` | `{ operationId, provider, prompt, productId?, referenceAssetIds?, model? }` → GenerationJob |
 | `POST /cards/preview` | Card request below → `{ html, issues: string[] }` |
-| `POST /cards/render` | Same card request → GenerationJob with `kind: 'card'` |
+| `POST /cards/render` | Same card request + `operationId` → GenerationJob with `kind: 'card'` |
 | `POST /atlas/export` | `{ assetIds: string[] }` → PDF containing exact selected card images; journal metadata outside cards |
+
+`operationId` is a UUID the client makes for one intent and sends again on every retry of it. A repeat gets the first result,
+for a job its present state; `automation/drafts`, `automation/fill` and `blog/stories/draft` take one too. The other answers
+are 409 `operation_reused` (the id names other input), `operation_running` (the first request still runs) and, for
+`assist/text`, `operation_unknown` (the paid answer is lost; nothing runs again under that id). A write that failed left
+nothing, so its id may be sent again.
+
+Every 409 carries a stable `reason`, listed in `ConflictReasonConstants`; `schedule_changed` also carries the plan's present
+`scheduledAt`. `GET /workspace` cuts its drafts and plans to the latest: `totals` counts all of them, and `coverage` names the
+instants after which each list is complete (`draftsUpdatedAfter`, `schedulesAfter`; left out when nothing was cut).
 
 Card request: `{ productId, presetId, title, subtitle?, locale, fabricAssetId?, scale?, offsetX?, offsetY? }`. Browser preview uses the backend-produced self-contained HTML in a sandboxed iframe. Same HTML produces authoritative 1080×1350 PNGs. Product names remain draft suggestions but may render review proofs; missing required fabric blocks T01 until supplied. T02 works with existing front cutouts. Presets: `t02-bone`, `t02-charcoal`, `t01-fabric-right`. Persist the optional `composition` in each draft revision; reopening must restore title, subtitle, fabric selection and framing. `scale` is 0.75–1.05; offsets are normalized canvas fractions (X ±0.12, Y ±0.06), not pixels. Older drafts with null composition use defaults without changing their selected output. Atlas exports accept 1–24 rendered PNG cards.
 

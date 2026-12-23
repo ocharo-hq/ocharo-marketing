@@ -5,13 +5,7 @@ using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Api.Core.Errors;
 
-/// <summary>
-/// Maps the exceptions Marketing answers as client errors, inside the mediator and at the HTTP boundary alike: a card
-/// the
-/// renderer refused (422), a composition it cannot draw (400), and a PostgreSQL write that lost a lock to another
-/// update
-/// (409 "Workspace busy").
-/// </summary>
+/// <summary>Maps the exceptions Marketing answers as client errors: a refused card and a lost database lock.</summary>
 public sealed class MarketingExceptionMappingRule : IExceptionMappingRule
 {
     /// <inheritdoc />
@@ -20,18 +14,21 @@ public sealed class MarketingExceptionMappingRule : IExceptionMappingRule
         return exception switch
         {
             CardRenderingException refused => MarketingErrors.CardNeedsRevision(refused.Message),
-            ArgumentException => MarketingErrors.CompositionInvalid(),
-            PostgresException contention when IsContention(contention) => MarketingErrors.WorkspaceBusy(),
+            CardCompositionException refused => MarketingErrors.CompositionInvalid(refused.Message),
+            _ when IsContention(exception) => MarketingErrors.WorkspaceBusy(),
             _ => null,
         };
     }
 
-    /// <summary>Whether PostgreSQL gave up on a lock another update held: a serialization failure, a deadlock or a lock
-    /// timeout.</summary>
-    private static bool IsContention(PostgresException exception)
+    /// <summary>Whether PostgreSQL gave up on a lock another update held, however deep EF Core wrapped it.</summary>
+    private static bool IsContention(Exception? exception)
     {
-        return exception.SqlState is PostgresErrorCodes.SerializationFailure
-            or PostgresErrorCodes.DeadlockDetected
-            or PostgresErrorCodes.LockNotAvailable;
+        while (exception is not null and not PostgresException) exception = exception.InnerException;
+        return exception is PostgresException
+        {
+            SqlState: PostgresErrorCodes.SerializationFailure
+                or PostgresErrorCodes.DeadlockDetected
+                or PostgresErrorCodes.LockNotAvailable,
+        };
     }
 }

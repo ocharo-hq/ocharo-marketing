@@ -2,30 +2,29 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using AwesomeAssertions;
 using OcharoMarketing.Application.Automation.Models;
 using OcharoMarketing.Application.Cards.Models;
 using OcharoMarketing.Application.Cards.Services;
 using OcharoMarketing.Application.Core.Models;
 using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Application.Products.Models;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Posts.Enums;
 using OcharoMarketing.Infrastructure.Assets.Services;
-using OcharoMarketing.Infrastructure.Automation;
+using OcharoMarketing.Infrastructure.Automation.Services;
 using OcharoMarketing.Infrastructure.Core;
-using OcharoMarketing.Infrastructure.Operations.Services;
 using OcharoMarketing.Infrastructure.Posts.Services;
 using OcharoMarketing.Persistence;
-using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Automation;
 
-/// <summary>Covers catalogue sync, caption templates, posting slots and blog-story drafts against real
-/// SQLite.</summary>
+/// <summary>Covers catalogue sync, caption templates, posting slots and blog-story drafts.</summary>
 public sealed class AutomationTests : IAsyncLifetime
 {
     private static readonly byte[] Png = Convert.FromBase64String(
@@ -40,9 +39,9 @@ public sealed class AutomationTests : IAsyncLifetime
     {
         await database.InitializeAsync();
         await using var db = database.NewContext();
-        var (repository, assets, _, _) = Services(db);
+        var (stores, assets, _, _) = Services(db);
         await assets.SaveAsync(Png, "front.png", "Test front", "front", default, "front");
-        await repository.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null),
+        await stores.Workspace.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null),
             [
                 new ProductModel(
                     "nimcha",
@@ -92,14 +91,14 @@ public sealed class AutomationTests : IAsyncLifetime
             new Dictionary<string, ProductCopyModel> { ["ru"] = new("draft", "Жилет", null, null, null) });
         var brand = new BrandModel("OCHARO", "Asia/Tashkent", null);
 
-        var uz = AutomationService.Render(AutomationService.DefaultTemplates["uz"], product, "uz", brand);
-        var ru = AutomationService.Render(AutomationService.DefaultTemplates["ru"], product, "ru", brand);
+        var uz = AutomationService.Render(AutomationService.DefaultTemplates["uz"], product, LocaleType.Uz, brand);
+        var ru = AutomationService.Render(AutomationService.DefaultTemplates["ru"], product, LocaleType.Ru, brand);
 
         uz.Should().StartWith("Nimcha\n\nMato: Sintetik mato\nO‘lchamlar: S · M\nNarx: 130 000 so‘m");
         uz.Should().NotContain("Bezak");
         ru.Should().StartWith("Жилет\n\nРазмеры: S · M\nЦена: 130 000 сум");
         ru.Should().NotContain("Ткань");
-        (AutomationService.Price(130000m, "en")).Should().Be("130,000 UZS");
+        (AutomationService.Price(130000m, LocaleType.En)).Should().Be("130,000 UZS");
         uz.Should().NotContain("Mavjud");
     }
 
@@ -124,10 +123,10 @@ public sealed class AutomationTests : IAsyncLifetime
             Availability: "in-stock", AvailableSizes: ["S", "L"]);
         var toOrder = inStock with { Availability = "made-to-order", AvailableSizes = ["S", "M", "L"] };
 
-        (AutomationService.Render(AutomationService.DefaultTemplates["uz"], inStock, "uz", brand))
+        (AutomationService.Render(AutomationService.DefaultTemplates["uz"], inStock, LocaleType.Uz, brand))
             .Should()
             .Contain("Mavjud: S · L");
-        (AutomationService.Render(AutomationService.DefaultTemplates["ru"], toOrder, "ru", brand))
+        (AutomationService.Render(AutomationService.DefaultTemplates["ru"], toOrder, LocaleType.Ru, brand))
             .Should()
             .Contain("В наличии: под заказ");
     }
@@ -135,7 +134,7 @@ public sealed class AutomationTests : IAsyncLifetime
     [Fact]
     public void Occurrences_ShouldUseTashkentTimeWeekdaysAndHorizon()
     {
-        var slot = new PostingSlotModel("s", "telegram", [1, 3], "19:00", true);
+        var slot = new PostingSlotModel("s", ChannelType.Telegram, [1, 3], "19:00", true);
         var monday0900Utc = new DateTimeOffset(2026, 9, 28, 9, 0, 0, TimeSpan.Zero); // Monday 14:00 in Tashkent
 
         var times = AutomationService.Occurrences(slot, monday0900Utc, 7).ToList();
@@ -153,30 +152,31 @@ public sealed class AutomationTests : IAsyncLifetime
     public async Task Fill_ShouldPlanApprovedDraftsIntoFreeSlotsOncePerChannel()
     {
         await using var db = database.NewContext();
-        var (repository, _, service, automation) = Services(db);
+        var (stores, _, service, automation) = Services(db);
         var draft = await service.SaveDraftAsync(
             null,
-            new DraftInput("Nimcha", "nimcha", "t02-bone", "uz", "Caption", ["telegram", "instagram", "whatsapp"]),
+            new DraftInput("Nimcha", "nimcha", "t02-bone", LocaleType.Uz, "Caption",
+                [ChannelType.Telegram, ChannelType.Instagram, ChannelType.Whatsapp]),
             default);
         await service.ApproveAsync(draft.Id, draft.Revision, default);
         var unapproved = await service.SaveDraftAsync(
             null,
-            new DraftInput("Draft only", "nimcha", "t02-bone", "uz", "Caption", ["telegram"]),
+            new DraftInput("Draft only", "nimcha", "t02-bone", LocaleType.Uz, "Caption", [ChannelType.Telegram]),
             default);
         await automation.SaveAsync(
             AutomationService.Default() with
             {
-                Slots = [new PostingSlotModel("", "telegram", [1, 2, 3, 4, 5, 6, 7], "10:00", true)]
+                Slots = [new PostingSlotModel("", ChannelType.Telegram, [1, 2, 3, 4, 5, 6, 7], "10:00", true)]
             },
             default);
 
         var first = await automation.FillAsync(14, default);
         var second = await automation.FillAsync(14, default);
-        var schedules = await repository.GetSchedulesAsync(default);
+        var schedules = await stores.Posts.GetSchedulesAsync(default);
 
         var plan = first.Planned.Should().ContainSingle().Which;
-        plan.Channel.Should().Be("telegram");
-        plan.Status.Should().Be("planned");
+        plan.Channel.Should().Be(ChannelType.Telegram);
+        plan.Status.Should().Be(ScheduleStatus.Planned);
         first.Skipped.Should().Contain(s => s.Contains("instagram"));
         second.Planned.Should().BeEmpty();
         schedules.Should().NotContain(s => s.DraftId == unapproved.Id);
@@ -192,14 +192,14 @@ public sealed class AutomationTests : IAsyncLifetime
         var automation = Services(db).Automation;
 
         var drafts = await automation.CreateDraftsAsync(
-            new BulkDraftInput(["nimcha"], "ru", "t02-bone", ["telegram"], null),
+            new BulkDraftInput(["nimcha"], LocaleType.Ru, "t02-bone", [ChannelType.Telegram], null),
             default);
 
         var draft = drafts.Should().ContainSingle().Which;
         draft.Caption.Should().StartWith("Жилет");
         draft.Caption.Should().Contain("Цена: 130 000 сум");
         draft.MediaIds.Should().Equal(["front"]);
-        draft.Status.Should().Be("draft");
+        draft.Status.Should().Be(DraftStatus.Draft);
     }
 
     [Fact]
@@ -251,15 +251,16 @@ public sealed class AutomationTests : IAsyncLifetime
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) },
         }));
         await using var db = database.NewContext();
-        var (repository, assets, _, _) = Services(db);
+        var (stores, assets, _, _) = Services(db);
         var sync = new CatalogueSyncService(
-            repository,
+            stores.Products,
+            stores.Assets,
             assets,
             http,
             Options.Create(new MarketingOptions { CatalogueBaseUrl = "http://catalogue.test" }));
 
         var report = await sync.SyncAsync(default);
-        var product = await repository.FindProductAsync("baska-v02", default);
+        var product = await stores.Products.FindProductAsync("baska-v02", default);
 
         report.Received.Should().Be(2);
         report.NewProductIds.Should().Equal(["baska-v02"]);
@@ -268,7 +269,7 @@ public sealed class AutomationTests : IAsyncLifetime
         product.WholesalePrice.Should().Be(130000m);
         (product.Copy!["en"].Name).Should().Be("Peplum");
         product.SourceRevision.Should().Be("catalogue:baska-v02:r3");
-        (await repository.FindAssetAsync(product.HeroAssetId, default)).Should().NotBeNull();
+        (await stores.Assets.FindAssetAsync(product.HeroAssetId, default)).Should().NotBeNull();
     }
 
     [Fact]
@@ -304,13 +305,13 @@ public sealed class AutomationTests : IAsyncLifetime
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) },
         }));
         await using var db = database.NewContext();
-        var (repository, assets, _, _) = Services(db);
+        var (stores, assets, _, _) = Services(db);
         var options = Options.Create(new MarketingOptions { CatalogueBaseUrl = "http://catalogue.test" });
-        var sync = new CatalogueSyncService(repository, assets, http, options);
+        var sync = new CatalogueSyncService(stores.Products, stores.Assets, assets, http, options);
 
         var report = await sync.SyncAsync(default);
-        var unpriced = await repository.FindProductAsync("nimcha-v01", default);
-        var retailOnly = await repository.FindProductAsync("baska-v03", default);
+        var unpriced = await stores.Products.FindProductAsync("nimcha-v01", default);
+        var retailOnly = await stores.Products.FindProductAsync("baska-v03", default);
 
         report.Received.Should().Be(2);
         unpriced!.Price.Should().BeNull();
@@ -333,16 +334,17 @@ public sealed class AutomationTests : IAsyncLifetime
                     new HttpResponseMessage(
                         HttpStatusCode.OK) { Content = new StringContent(rss, Encoding.UTF8, "application/rss+xml") }));
         await using var db = database.NewContext();
-        var (repository, _, service, _) = Services(db);
+        var (stores, _, service, _) = Services(db);
         var blog = new BlogStoryService(
-            repository,
+            stores.Automation,
+            stores.Products,
             service,
             http,
             Options.Create(new MarketingOptions { BlogBaseUrl = "http://blog.test" }));
 
         var stories = await blog.ListAsync(default);
         var draft = await blog.DraftAsync(
-            new StoryDraftInput(stories[0].Link, "nimcha", ["telegram"], "uz", "t02-bone"),
+            new StoryDraftInput(stories[0].Link, "nimcha", [ChannelType.Telegram], LocaleType.Uz, "t02-bone"),
             default);
         var again = await blog.ListAsync(default);
 
@@ -352,19 +354,20 @@ public sealed class AutomationTests : IAsyncLifetime
     }
 
     private (
-        MarketingRepository Repository,
+        Stores Stores,
         LocalAssetService Assets,
         MarketingService Service,
         AutomationService Automation) Services(OcharoMarketingDbContext db)
     {
-        var repository = new MarketingRepository(db);
+        var stores = new Stores(db);
         var assets = new LocalAssetService(
-            repository,
+            stores.Assets,
+            stores.Posts,
             new LocalFileBlobRepository(blobRoot),
             Options.Create(new MarketingOptions()));
         var cards = new Presets();
-        var service = new MarketingService(repository, assets, cards, TimeProvider.System);
-        return (repository, assets, service, new AutomationService(repository, service, cards, TimeProvider.System));
+        var service = stores.Marketing(assets, cards);
+        return (stores, assets, service, stores.Automate(service, cards));
     }
 
     private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
@@ -384,117 +387,6 @@ public sealed class AutomationTests : IAsyncLifetime
     }
 
     private sealed class Presets : ICardRenderingService
-    {
-        public IReadOnlyList<CardPreset> GetPresets() =>
-            [new("t02-bone", "Bone studio", "T02", "bone", "", false, 1080, 1350)];
-        public CardPreview Compose(CardCompositionInput input) => throw new NotSupportedException();
-        public Task<byte[]> RenderPngAsync(string html, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-        public Task<byte[]> RenderAtlasPdfAsync(
-            IReadOnlyList<CardAtlasItem> items,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-}
-
-/// <summary>Unattended passes: due checks, error recording and plans-only behaviour.</summary>
-public sealed class AutomationRunnerTests : IAsyncLifetime
-{
-    private static readonly byte[] Png = Convert.FromBase64String(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII=");
-    private readonly MarketingDatabase database = new();
-    private readonly string blobRoot = Path.Combine(
-        Path.GetTempPath(),
-        "ocharo-runner-tests",
-        Guid.NewGuid().ToString("N"));
-
-    public async Task InitializeAsync()
-    {
-        await database.InitializeAsync();
-        await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
-        var assets = new LocalAssetService(
-            repository,
-            new LocalFileBlobRepository(blobRoot),
-            Options.Create(new MarketingOptions()));
-        await assets.SaveAsync(Png, "front.png", "Test front", "front", default, "front");
-        await repository.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null),
-            [
-                new ProductModel(
-                    "nimcha",
-                    "Nimcha",
-                    "nimcha",
-                    "",
-                    "",
-                    "front",
-                    ["front"],
-                    [],
-                    null,
-                    "UZS",
-                    "review",
-                    "test",
-                    [])],
-            default);
-    }
-
-    public async Task DisposeAsync()
-    {
-        await database.DisposeAsync();
-        if (Directory.Exists(blobRoot)) Directory.Delete(blobRoot, true);
-    }
-
-    [Fact]
-    public async Task RunDue_ShouldRunNothingUntilEnabledThenRecordFailuresAndStillPlan()
-    {
-        await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
-        var assets = new LocalAssetService(
-            repository,
-            new LocalFileBlobRepository(blobRoot),
-            Options.Create(new MarketingOptions()));
-        var service = new MarketingService(repository, assets, new NoCards(), TimeProvider.System);
-        var automation = new AutomationService(repository, service, new NoCards(), TimeProvider.System);
-        var offline = new HttpClient(new Offline());
-        var runner = new AutomationRunner(
-            new CatalogueSyncService(
-                repository,
-                assets,
-                offline,
-                Options.Create(new MarketingOptions { CatalogueBaseUrl = "http://offline.test" })),
-            automation, repository, TimeProvider.System, new WorkerHealthService(TimeProvider.System),
-            NullLogger<AutomationRunner>.Instance, MarketingPostgres.NoStore());
-        var draft = await service.SaveDraftAsync(
-            null,
-            new DraftInput("Nimcha", "nimcha", "t02-bone", "uz", "Caption", ["telegram"]),
-            default);
-        await service.ApproveAsync(draft.Id, draft.Revision, default);
-
-        var idle = await runner.RunDueAsync(default);
-        await automation.SaveAsync(AutomationService.Default() with
-        {
-            Slots = [new PostingSlotModel("", "telegram", [1, 2, 3, 4, 5, 6, 7], "09:00", true)],
-            AutoSyncHours = 6,
-            AutoFillDays = 7,
-        }, default);
-        await runner.RunDueAsync(default);
-        var status = await runner.StatusAsync(default);
-        var schedules = await repository.GetSchedulesAsync(default);
-
-        idle.Should().BeFalse();
-        status.LastError.Should().Contain("Katalog");
-        status.LastSyncAt.Should().NotBeNull();
-        status.LastFillPlanned.Should().Be(1);
-        schedules.Should().AllSatisfy(s => s.Status.Should().Be("planned"));
-    }
-
-    private sealed class Offline : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            throw new HttpRequestException("offline");
-    }
-
-    private sealed class NoCards : ICardRenderingService
     {
         public IReadOnlyList<CardPreset> GetPresets() =>
             [new("t02-bone", "Bone studio", "T02", "bone", "", false, 1080, 1350)];

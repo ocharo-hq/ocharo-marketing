@@ -1,3 +1,4 @@
+using OcharoMarketing.Application.Core.Models;
 using OcharoMarketing.Application.Posts.Models;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
@@ -12,4 +13,7 @@ public sealed record DraftSaveCommand : ICommand<AppResult<DraftModel>>
 
     /// <summary>Gets the draft's content and the revision it was read at.</summary>
     public required DraftInput Input { get; init; }
+
+    /// <summary>Gets the name the client gave a new draft; none for a revision, which its number guards.</summary>
+    public WriteOperationModel? WriteOperation { get; init; }
 }

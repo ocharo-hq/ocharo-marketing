@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Core;
+using OcharoMarketing.Domain.Core.Enums;
 
 namespace OcharoMarketing.Infrastructure.Providers.Brokers;
 
@@ -43,7 +45,7 @@ public sealed class TelegramSocialPublishingBroker(
                 "This adapter publishes one photo per request.");
 
         var photo = input.Media?.FirstOrDefault();
-        if (input.Text.Length > (photo is null ? 4096 : 1024))
+        if (!ChannelLimits.Of(ChannelType.Telegram).Fits(input.Text, photo is not null))
             return Result(
                 BrokerOutcome.Rejected,
                 "text_too_long",
@@ -54,7 +56,10 @@ public sealed class TelegramSocialPublishingBroker(
                 "invalid_photo",
                 "Telegram photo data is invalid or exceeds ten megabytes.");
         if (cancellationToken.IsCancellationRequested)
-            return Result(BrokerOutcome.Rejected, "cancelled_before_send", "Operation cancelled before dispatch.");
+            return Result(
+                BrokerOutcome.Unavailable,
+                ProviderHttpTransport.StoppedCode,
+                "The service stopped before the request.");
         if (input.SaveCheckpointAsync is null)
             return Result(BrokerOutcome.Rejected, "checkpoint_required", "Persist Telegram dispatch before sending.");
 
@@ -81,7 +86,8 @@ public sealed class TelegramSocialPublishingBroker(
         var reply = await ProviderHttpTransport.SendAsync(client, request, true, cancellationToken);
         if (reply.Outcome != BrokerOutcome.Succeeded)
             return new(reply.Outcome, Provider, reply.Code, reply.Message,
-                reply.Outcome == BrokerOutcome.Ambiguous ? dispatch with { Stage = "publication_unknown" } : dispatch);
+                reply.Outcome == BrokerOutcome.Ambiguous ? dispatch with { Stage = "publication_unknown" } : dispatch,
+                reply.RetryAfter);
         if (
             reply.Json is { ValueKind: System.Text.Json.JsonValueKind.Object } rejected
                 && rejected.TryGetProperty("ok", out var ok)

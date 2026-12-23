@@ -5,11 +5,7 @@ using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Import;
 
-/// <summary>The image's <c>migrate</c> verb, as the deploy step runs it through <c>Migrations:ConnectionString</c>: it
-/// creates the database when missing, refuses until Identity's set is there, applies the <c>marketing</c> set and the
-/// sessions' <c>distributed_cache</c> set,
-/// each in its own schema of the shared product database, leaves <c>public</c> to its owner, and reruns as a
-/// no-op.</summary>
+/// <summary>Covers the image's <c>migrate</c> verb, as the deploy step runs it.</summary>
 public sealed class MigrateVerbTests
 {
     [Fact]

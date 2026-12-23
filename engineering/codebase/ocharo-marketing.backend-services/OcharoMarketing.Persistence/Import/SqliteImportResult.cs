@@ -1,11 +1,8 @@
 namespace OcharoMarketing.Persistence.Import;
 
 /// <summary>What one <c>import-sqlite</c> run did: the <c>import-result</c> line's content.</summary>
-/// <param name="Exit">The exit code: <c>0</c> done or nothing to do, <c>1</c> refused before any write, <c>2</c> failed
-/// and rolled back.</param>
-/// <param name="Outcome">One word: <c>nothing-to-import</c>, <c>imported</c>, <c>verified</c> (a dry run that matched),
-/// <c>already-imported</c>, <c>refused</c>, <c>unresolved</c> (ids Identity does not hold), <c>mismatch</c> or
-/// <c>failed</c>.</param>
+/// <param name="Exit">The exit code: 0 done or nothing to do, 1 refused before any write, 2 rolled back.</param>
+/// <param name="Outcome">One word for the result, such as <c>imported</c>, <c>refused</c> or <c>mismatch</c>.</param>
 /// <param name="DryRun">Whether the run rolled back by request and renamed nothing.</param>
 /// <param name="Source">The SQLite file's name, without its folder.</param>
 /// <param name="Reason">Why a run refused or failed; never row data or a secret.</param>
@@ -18,17 +15,8 @@ public sealed record SqliteImportResult(
     string? Source,
     string? Reason,
     IReadOnlyList<SqliteImportTableResult> Tables,
-    IReadOnlyList<string> Retired);
-
-/// <summary>One table's digests on both sides.</summary>
-/// <param name="Table">The table in the <c>marketing</c> schema.</param>
-/// <param name="SourceRows">The rows SQLite holds.</param>
-/// <param name="SourceSha256">The SHA-256 over SQLite's rows in canonical form.</param>
-/// <param name="TargetRows">The rows PostgreSQL holds, read back in the import's transaction.</param>
-/// <param name="TargetSha256">The SHA-256 over PostgreSQL's rows in the same canonical form.</param>
-public sealed record SqliteImportTableResult(
-    string Table, int SourceRows, string SourceSha256, int TargetRows, string TargetSha256)
+    IReadOnlyList<string> Retired)
 {
-    /// <summary>Whether both sides hold the same rows.</summary>
-    public bool Matches => SourceRows == TargetRows && SourceSha256 == TargetSha256;
+    /// <summary>What the repair of the copied plans changed, in counts; none when nothing did.</summary>
+    public string? Repairs { get; init; }
 }

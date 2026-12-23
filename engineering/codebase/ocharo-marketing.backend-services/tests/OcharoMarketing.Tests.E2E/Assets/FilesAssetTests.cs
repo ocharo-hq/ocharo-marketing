@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,13 +10,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using AwesomeAssertions;
 using OcharoMarketing.Api.Configurations;
+using OcharoMarketing.Application.Assets.Repositories;
 using OcharoMarketing.Application.Assets.Services;
-using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Posts.Models;
+using OcharoMarketing.Application.Posts.Repositories;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Posts.Enums;
 using OcharoMarketing.Infrastructure.Assets.Services;
-using OcharoMarketing.Persistence;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Files.References;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
@@ -23,14 +25,7 @@ using Xunit;
 
 namespace OcharoMarketing.Tests.E2E.Assets;
 
-/// <summary>Marketing on WoD Files (<c>Files:BaseUrl</c> set): assets land in Files once per SHA-256 as app
-/// <c>marketing</c>, the asset route redirects to a short-lived Files link, server-side reads come back from Files
-/// checked
-/// against their hash, and each approved revision's export ZIP is a private Files file with the same bytes on every
-/// call.
-/// An asset or export made before Files reads from the local blob folder until the backfill fills its id. Files itself
-/// is
-/// <see cref="TestFiles"/>, an in-memory broker set.</summary>
+/// <summary>Covers Marketing on WoD Files: uploads, links, checked reads, exports and earlier assets.</summary>
 public sealed class FilesAssetTests : IAsyncDisposable
 {
     private readonly string root = Path.Combine(
@@ -59,7 +54,7 @@ public sealed class FilesAssetTests : IAsyncDisposable
         var front = await assets.SaveAsync(bytes, "front.png", "Test front", "front", default, "front");
         await assets.SaveAsync(bytes, "copy.png", "Test copy", "reference", default, "copy");
         var again = await assets.SaveAsync(bytes, "front.png", "Test front", "front", default, "front");
-        var record = await Scope(services).GetRequiredService<IMarketingRepository>().FindAssetAsync("front", default);
+        var record = await Scope(services).GetRequiredService<IAssetRepository>().FindAssetAsync("front", default);
         var file = files.Model(record!.FileId!);
         var read = await assets.ReadAsync("copy", default);
         var opened = await assets.OpenAsync("front", default);
@@ -105,7 +100,7 @@ public sealed class FilesAssetTests : IAsyncDisposable
         var after = await ServicesAsync(migrated);
         await Scope(after).GetRequiredService<FilesAssetBackfill>().RunAsync(default);
         var opened = await Scope(after).GetRequiredService<IAssetService>().OpenAsync("front", default);
-        var record = await Scope(after).GetRequiredService<IMarketingRepository>().FindAssetAsync("front", default);
+        var record = await Scope(after).GetRequiredService<IAssetRepository>().FindAssetAsync("front", default);
 
         before.Location.Should().BeNull();
         before.Bytes.Should().Equal(bytes);
@@ -160,7 +155,7 @@ public sealed class FilesAssetTests : IAsyncDisposable
         var after = await ServicesAsync(migrated);
         await Scope(after).GetRequiredService<FilesAssetBackfill>().RunAsync(default);
         var record = await Scope(after)
-            .GetRequiredService<IMarketingRepository>()
+            .GetRequiredService<IAssetRepository>()
             .FindExportFileAsync("draft-1", 1, default);
         File.Delete(Path.Combine(root, "blobs", "exports", "draft-1", "1.zip"));
         var fromFiles = await Scope(after).GetRequiredService<IAssetService>().ExportDraftAsync("draft-1", default);
@@ -188,11 +183,11 @@ public sealed class FilesAssetTests : IAsyncDisposable
                 .Should()
                 .ThrowExactlyAsync<AppException>()).Which;
         await Scope(services).GetRequiredService<FilesAssetBackfill>().RunAsync(default);
-        var record = await Scope(services).GetRequiredService<IMarketingRepository>().FindAssetAsync("front", default);
+        var record = await Scope(services).GetRequiredService<IAssetRepository>().FindAssetAsync("front", default);
 
         ErrorStatus.Of(refused).Should().Be(503);
         (record?.FileId).Should().BeNull();
-        (await Scope(services).GetRequiredService<IMarketingRepository>().FindAssetAsync("detail", default))
+        (await Scope(services).GetRequiredService<IAssetRepository>().FindAssetAsync("detail", default))
             .Should()
             .BeNull();
     }
@@ -267,8 +262,7 @@ public sealed class FilesAssetTests : IAsyncDisposable
         return services;
     }
 
-    /// <summary>The test's own database, shared by every host the test builds as they shared one store before, and
-    /// dropped after them.</summary>
+    /// <summary>The test's own database, shared by every host the test builds and dropped after them.</summary>
     private async Task<string> DatabaseAsync()
     {
         if (database is null)
@@ -288,11 +282,11 @@ public sealed class FilesAssetTests : IAsyncDisposable
     /// <summary>Saves draft <c>draft-1</c> with the asset <c>front</c> and approves its first revision.</summary>
     private static async Task ApproveDraftAsync(IServiceProvider services)
     {
-        var repository = Scope(services).GetRequiredService<IMarketingRepository>();
+        var repository = Scope(services).GetRequiredService<IPostRepository>();
         var now = DateTimeOffset.UtcNow;
         await repository.SaveDraftAsync(
-            new DraftModel("draft-1", "Nimcha", "nimcha-v06", "t02-bone", "en", "Original caption",
-            ["instagram"], ["front"], 1, null, "draft", now, now), null, default);
+            new DraftModel("draft-1", "Nimcha", "nimcha-v06", "t02-bone", LocaleType.En, "Original caption",
+            [ChannelType.Instagram], ["front"], 1, null, DraftStatus.Draft, now, now), null, default);
         await repository.ApproveDraftAsync("draft-1", 1, default);
     }
 

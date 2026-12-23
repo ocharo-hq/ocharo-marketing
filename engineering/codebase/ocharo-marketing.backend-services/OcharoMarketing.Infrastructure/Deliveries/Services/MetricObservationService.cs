@@ -1,8 +1,10 @@
 using OcharoMarketing.Application.Core;
+using OcharoMarketing.Application.Core.Constants;
 using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Deliveries.Repositories;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Deliveries.Enums;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Deliveries.Services;
@@ -17,30 +19,39 @@ public sealed class MetricObservationService(
     public async Task<MetricCacheModel> RefreshAsync(string scheduleId, CancellationToken ct)
     {
         var operation = await delivery.FindOperationAsync(scheduleId, ct)
-            ?? throw new AppException(MarketingErrors.Conflict("No owned publication receipt exists for this plan."));
+            ?? throw new AppException(MarketingErrors.Conflict(
+                ConflictReasonConstants.ReceiptMissing,
+                "No owned publication receipt exists for this plan."));
         var configured = policy.Destination(operation.ConnectionId);
         if (!policy.Settings.MetricReadsEnabled
             || configured is not { Configured: true, MetricReadsEnabled: true }
             || operation.Provider != "x")
             throw new AppException(
                 MarketingErrors.Conflict(
+                    ConflictReasonConstants.NotConfigured,
                     "Observed-metric reads are disabled or unsupported. X reads may consume provider credits "
                         + "and require explicit server opt-in."));
-        if (operation.Status != "published" || operation.Receipt is null)
+        if (operation.Status != PublicationStatus.Published || operation.Receipt is null)
             throw new AppException(
-                MarketingErrors.Conflict("Only a verified owned final publication receipt can be refreshed."));
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.ReceiptMissing,
+                    "Only a verified owned final publication receipt can be refreshed."));
         var connection = await delivery.FindConnectionAsync(operation.ConnectionId, ct);
         if (connection is null
-            || connection.VerificationStatus != "verified"
+            || connection.VerificationStatus != ConnectionVerificationStatus.Verified
             || connection.ConfigurationStamp != configured.ConfigurationStamp)
             throw new AppException(
-                MarketingErrors.Conflict("Verify the current original account before reading metrics."));
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.ConnectionChanged,
+                    "Verify the current original account before reading metrics."));
         var identity = MarketingJson.Read<DeliveryIdentityModel>(connection.Json);
         if (!identity.Capabilities.Contains("public-metrics")
             || identity.AccountId != operation.Snapshot.Identity.AccountId
             || identity.DestinationId != operation.Snapshot.Identity.DestinationId)
             throw new AppException(
-                MarketingErrors.Conflict("The current account differs from the owner of this publication."));
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.ConnectionChanged,
+                    "The current account differs from the owner of this publication."));
         var now = time.GetUtcNow();
         var attemptId = await delivery.ReserveMetricReadAsync(
             scheduleId,

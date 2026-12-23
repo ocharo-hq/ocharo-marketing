@@ -1,18 +1,7 @@
 namespace OcharoMarketing.Infrastructure.Import;
 
-/// <summary>Names the SQLite store an earlier release kept: <c>ConnectionStrings:OcharoMarketing</c>'s file, else
-/// <c>{Marketing:DataDirectory}/marketing.db</c>.</summary>
-/// <param name="Path">The store's full path.</param>
-public sealed record SqliteImportSource(string Path);
-
-/// <summary>Tells whether the SQLite store an earlier release kept still waits for <c>import-sqlite</c>: its unretired
-/// file exists.</summary>
-/// <remarks>
-///   - while it waits, the data routes answer 503 <c>import_pending</c>, and the seed, the Files backfill and the
-///     generation, publication and automation workers skip their work, so the import finds the schema empty
-///   - the import renames the file once its copy commits, which opens the gate within <see cref="CheckEvery"/>
-///   - the file is looked up at most once every <see cref="CheckEvery"/>
-/// </remarks>
+/// <summary>Tells whether an earlier release's SQLite store still waits for <c>import-sqlite</c>.</summary>
+/// <remarks>While it waits, data routes answer 503 and the workers skip, so the import finds an empty schema.</remarks>
 public sealed class SqliteImportGate(SqliteImportSource source, TimeProvider time)
 {
     /// <summary>How long one look at the file holds.</summary>

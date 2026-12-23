@@ -1,12 +1,14 @@
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Options;
-using AwesomeAssertions;
-using OcharoMarketing.Application.Generations.Models;
 using OcharoMarketing.Application.Posts.Models;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Posts.Enums;
 using OcharoMarketing.Infrastructure.Assets.Services;
 using OcharoMarketing.Infrastructure.Core;
-using OcharoMarketing.Persistence.Core.Repositories;
+using OcharoMarketing.Persistence.Assets.Repositories;
+using OcharoMarketing.Persistence.Posts.Repositories;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Storage.FileSystem;
@@ -34,7 +36,7 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
     public async Task SaveAndApprove_ShouldFailWithoutChangingTheRevision_WhenItIsStale()
     {
         await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
+        var repository = new PostRepository(db);
         var initial = Draft();
         await repository.SaveDraftAsync(initial, null, default);
         await repository.SaveDraftAsync(initial with { Revision = 2, Caption = "Updated caption" }, 1, default);
@@ -60,7 +62,7 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
     public async Task Schedule_ShouldKeepTheOriginalCopy_WhenTheDraftIsEditedLater()
     {
         await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
+        var repository = new PostRepository(db);
         var initial = Draft();
         await repository.SaveDraftAsync(initial, null, default);
         await repository.ApproveDraftAsync(initial.Id, 1, default);
@@ -69,9 +71,9 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
                 "schedule-1",
                 initial.Id,
                 1,
-                "instagram",
+                ChannelType.Instagram,
                 DateTimeOffset.UtcNow.AddDays(1),
-                "planned",
+                ScheduleStatus.Planned,
                 "Manual plan",
                 null),
             default);
@@ -91,50 +93,12 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Claim_ShouldSurviveContextsAndClaimOnlyOnce()
-    {
-        var now = DateTimeOffset.UtcNow;
-        await using (var context = database.NewContext())
-            await new MarketingRepository(context).EnqueueAsync(Job("card-job", "card", now), "{}", null, default);
-        await using var first = database.NewContext();
-        var one = await new MarketingRepository(first).ClaimAsync(now, TimeSpan.FromMinutes(1), default);
-        one.Should().NotBeNull();
-        await using var second = database.NewContext();
-        (await new MarketingRepository(second).ClaimAsync(now, TimeSpan.FromMinutes(1), default)).Should().BeNull();
-        await new MarketingRepository(first).CompleteAsync(one, ["output"], default);
-        ((await new MarketingRepository(second).GetJobsAsync(default)).Should().ContainSingle().Which.Status)
-            .Should()
-            .Be("completed");
-    }
-
-    [Fact]
-    public async Task Claim_ShouldMarkExternalUnknownAndRequeueLocal_WhenTheLeaseExpires()
-    {
-        var now = DateTimeOffset.UtcNow;
-        await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
-        await repository.EnqueueAsync(Job("external", "image", now), "{}", null, default);
-        (await repository.ClaimAsync(now, TimeSpan.FromSeconds(1), default)).Should().NotBeNull();
-        (await repository.ClaimAsync(now.AddSeconds(2), TimeSpan.FromSeconds(1), default)).Should().BeNull();
-        ((await repository.GetJobsAsync(default)).Should().ContainSingle().Which.Status).Should().Be("unknown");
-        await repository.EnqueueAsync(Job("local", "card", now), "{}", null, default);
-        var local = await repository.ClaimAsync(now, TimeSpan.FromSeconds(1), default);
-        local.Should().NotBeNull();
-        var recovered = await repository.ClaimAsync(now.AddSeconds(2), TimeSpan.FromSeconds(1), default);
-        recovered!.Id.Should().Be(local.Id);
-        recovered.ClaimToken.Should().NotBe(local.ClaimToken);
-        await FluentActions
-            .Awaiting(() => repository.CompleteAsync(local, ["stale-output"], default))
-            .Should()
-            .ThrowExactlyAsync<AppException>();
-    }
-
-    [Fact]
     public async Task ExportDraft_ShouldAnswerStableBytesAndNeedNewApproval_WhenTheDraftIsEdited()
     {
         await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
+        var repository = new PostRepository(db);
         var assets = new LocalAssetService(
+            new AssetRepository(db),
             repository,
             new LocalFileBlobRepository(blobRoot),
             Options.Create(new MarketingOptions()));
@@ -168,7 +132,8 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
         await connection.OpenAsync();
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT table_name, column_name, data_type, is_nullable = 'YES' "
+            command.CommandText = "SELECT table_name, column_name, data_type "
+                + "|| COALESCE('(' || character_maximum_length || ')', ''), is_nullable = 'YES' "
                 + "FROM information_schema.columns WHERE table_schema = 'marketing'";
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
@@ -185,7 +150,7 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
                 column.Should().Be((property.GetColumnType(), property.IsNullable));
             }
         }
-        var repository = new MarketingRepository(db);
+        var repository = new PostRepository(db);
         await repository.SaveDraftAsync(Draft(), null, default);
         (await repository.GetDraftsAsync(default)).Should().ContainSingle();
     }
@@ -196,15 +161,13 @@ public sealed class MarketingPersistenceTests : IAsyncLifetime
             "Nimcha",
             "nimcha-v06",
             "t02-bone",
-            "en",
+            LocaleType.En,
             "Original caption",
-            ["instagram"],
+            [ChannelType.Instagram],
             ["front"],
             1,
             null,
-            "draft",
+            DraftStatus.Draft,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow);
-    private static GenerationJobModel Job(string id, string kind, DateTimeOffset now) =>
-        new(id, kind, kind == "card" ? "local" : "openai", "Test", null, "queued", now, [], null);
 }

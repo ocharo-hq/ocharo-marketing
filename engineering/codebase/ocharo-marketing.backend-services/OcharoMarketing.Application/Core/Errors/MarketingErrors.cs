@@ -1,13 +1,9 @@
+using OcharoMarketing.Application.Core.Constants;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Application.Core.Errors;
 
-/// <summary>
-/// Holds Marketing's error catalogue. Each kind keeps the <c>code</c>, status and title the API answered before the
-/// mediator: a refused command reads "Marketing command rejected", a well-formed request Marketing cannot carry out
-/// answers 422, and an upstream failure 502 or 503 under the <c>Unexpected</c> code. The markers and the title travel
-/// as metadata; the host's status mapper and problem factory read them.
-/// </summary>
+/// <summary>Holds Marketing's error catalogue: each kind keeps its code, and carries its status and title.</summary>
 public static class MarketingErrors
 {
     /// <summary>The metadata key that marks a validation failure answered 422 Unprocessable Content.</summary>
@@ -19,14 +15,20 @@ public static class MarketingErrors
     /// <summary>The metadata key that marks an upstream service that refused the call: the host answers 502.</summary>
     public const string RefusedKey = "upstreamRefused";
 
+    /// <summary>The metadata key that marks a paid call whose outcome is lost: the host answers 502.</summary>
+    public const string UnknownKey = "outcomeUnknown";
+
+    /// <summary>The metadata key of the reason a refused command names; the answer carries it.</summary>
+    public const string ReasonKey = "reason";
+
+    /// <summary>The metadata key of the time a moved plan stands at now; the answer carries it.</summary>
+    public const string ScheduledAtKey = "scheduledAt";
+
     /// <summary>The metadata key of the problem title an error answers with.</summary>
     public const string TitleKey = "problemTitle";
 
     /// <summary>The title of a command Marketing refused.</summary>
     public const string RejectedTitle = "Marketing command rejected";
-
-    /// <summary>The detail every composition the card renderer refuses answers with.</summary>
-    public const string CompositionInvalidMessage = "The supplied composition is invalid.";
 
     /// <summary>The detail a write that lost a lock to another update answers with.</summary>
     public const string WorkspaceBusyMessage = "Another update is finishing. Reload and retry.";
@@ -45,12 +47,24 @@ public static class MarketingErrors
         return Of(AppErrorType.NotFound, message, RejectedTitle);
     }
 
-    /// <summary>Creates the error for a command the current state refuses: a stale revision, a disabled
-    /// provider.</summary>
+    /// <summary>Creates the error for a command the current state refuses, such as a stale revision.</summary>
+    /// <param name="reason">One of <see cref="ConflictReasonConstants"/>, which the client acts on.</param>
     /// <param name="message">The safe explanation the client shows.</param>
-    public static AppError Conflict(string message)
+    public static AppError Conflict(string reason, string message)
     {
-        return Of(AppErrorType.Conflict, message, RejectedTitle);
+        return Of(AppErrorType.Conflict, message, RejectedTitle, (ReasonKey, reason));
+    }
+
+    /// <summary>Creates the error for a plan somebody moved since the client read it.</summary>
+    /// <param name="scheduledAt">When the plan is due now.</param>
+    public static AppError ScheduleChanged(DateTimeOffset scheduledAt)
+    {
+        return Of(
+            AppErrorType.Conflict,
+            "The plan was moved meanwhile. Check its new time, then try again.",
+            RejectedTitle,
+            (ReasonKey, ConflictReasonConstants.ScheduleChanged),
+            (ScheduledAtKey, scheduledAt));
     }
 
     /// <summary>Creates the error for an upload outside the accepted size.</summary>
@@ -81,51 +95,65 @@ public static class MarketingErrors
         return Of(AppErrorType.TooManyRequests, message, RejectedTitle);
     }
 
-    /// <summary>Creates the error for an upstream service that did not answer, marked by
-    /// <see cref="UnavailableKey"/>.</summary>
+    /// <summary>Creates the error for an upstream service that did not answer.</summary>
     /// <param name="message">The safe explanation the client shows.</param>
     public static AppError Unavailable(string message)
     {
-        return Of(AppErrorType.Unexpected, message, RejectedTitle, UnavailableKey);
+        return Of(AppErrorType.Unexpected, message, RejectedTitle, (UnavailableKey, true));
     }
 
-    /// <summary>Creates the error for an upstream service that refused the call, marked by
-    /// <see cref="RefusedKey"/>.</summary>
+    /// <summary>Creates the error for an upstream service that refused the call.</summary>
     /// <param name="message">The safe explanation the client shows.</param>
     public static AppError Refused(string message)
     {
-        return Of(AppErrorType.Unexpected, message, RejectedTitle, RefusedKey);
+        return Of(AppErrorType.Unexpected, message, RejectedTitle, (RefusedKey, true));
     }
 
-    /// <summary>Creates the error for a well-formed request Marketing cannot carry out, marked by
-    /// <see cref="UnprocessableKey"/>.</summary>
+    /// <summary>Creates the error for a paid call that was made, or may have been, and left no answer.</summary>
+    /// <param name="message">The safe explanation the client shows.</param>
+    public static AppError OutcomeUnknown(string message)
+    {
+        return Of(
+            AppErrorType.Unexpected,
+            message,
+            RejectedTitle,
+            (RefusedKey, true),
+            (UnknownKey, true),
+            (ReasonKey, ConflictReasonConstants.OperationUnknown));
+    }
+
+    /// <summary>Creates the error for a well-formed request Marketing cannot carry out.</summary>
     /// <param name="message">The safe explanation the client shows.</param>
     public static AppError Unprocessable(string message)
     {
-        return Of(AppErrorType.Validation, message, RejectedTitle, UnprocessableKey);
+        return Of(AppErrorType.Validation, message, RejectedTitle, (UnprocessableKey, true));
     }
 
     /// <summary>Creates the error for a card the renderer refused, marked by <see cref="UnprocessableKey"/>.</summary>
     /// <param name="message">The renderer's guidance.</param>
     public static AppError CardNeedsRevision(string message)
     {
-        return Of(AppErrorType.Validation, message, "Card needs revision", UnprocessableKey);
+        return Of(AppErrorType.Validation, message, "Card needs revision", (UnprocessableKey, true));
     }
 
     /// <summary>Creates the error for a composition the card renderer cannot draw.</summary>
-    public static AppError CompositionInvalid()
+    /// <param name="message">The composer's guidance.</param>
+    public static AppError CompositionInvalid(string message)
     {
-        return Of(AppErrorType.Validation, CompositionInvalidMessage, "Invalid composition");
+        return Of(AppErrorType.Validation, message, "Invalid composition");
     }
 
     /// <summary>Creates the error for a write that lost a lock to another update.</summary>
     public static AppError WorkspaceBusy()
     {
-        return Of(AppErrorType.Conflict, WorkspaceBusyMessage, "Workspace busy");
+        return Of(
+            AppErrorType.Conflict,
+            WorkspaceBusyMessage,
+            "Workspace busy",
+            (ReasonKey, ConflictReasonConstants.WorkspaceBusy));
     }
 
-    /// <summary>Tells whether an error is an upstream failure: a service that did not answer or refused the
-    /// call.</summary>
+    /// <summary>Tells whether an error is an upstream failure: a service that did not answer or refused.</summary>
     /// <param name="error">The error to inspect.</param>
     public static bool IsUpstreamFailure(AppError error)
     {
@@ -142,11 +170,14 @@ public static class MarketingErrors
         return error.Metadata?.ContainsKey(key) == true;
     }
 
-    private static AppError Of(AppErrorType type, string message, string title, string? marker = null)
+    private static AppError Of(
+        AppErrorType type,
+        string message,
+        string title,
+        params ReadOnlySpan<(string Key, object Value)> details)
     {
         var metadata = new Dictionary<string, object?>(StringComparer.Ordinal) { [TitleKey] = title };
-        if (marker is not null)
-            metadata[marker] = true;
+        foreach (var (key, value) in details) metadata[key] = value;
         return AppError.Of(type, message, metadata);
     }
 }

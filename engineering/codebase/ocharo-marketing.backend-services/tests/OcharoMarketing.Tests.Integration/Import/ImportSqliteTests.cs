@@ -1,18 +1,16 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Npgsql;
-using OcharoMarketing.Persistence.Core.Repositories;
+using OcharoMarketing.Domain.Inquiries.Enums;
+using OcharoMarketing.Persistence.Assets.Repositories;
 using OcharoMarketing.Persistence.Import;
+using OcharoMarketing.Persistence.Products.Repositories;
 using OcharoMarketing.Tests.Support;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Import;
 
-/// <summary>
-/// <c>import-sqlite</c>, run as the image runs it (<see cref="MarketingPostgres.RunVerbAsync"/>), against a store built
-/// from the retired EF migrations: one transaction copies every table with its ids, the per-table counts and SHA-256s
-/// from SQLite and from PostgreSQL read back must match before it commits, and the committed store is renamed aside.
-/// </summary>
+/// <summary>Covers <c>import-sqlite</c>, run as the image runs it, against a store of the retired EF schema.</summary>
 public sealed class ImportSqliteTests : IAsyncLifetime
 {
     private readonly MarketingDatabase database = new();
@@ -57,12 +55,18 @@ public sealed class ImportSqliteTests : IAsyncLifetime
         File.Exists(Path.Combine(root, retired)).Should().BeTrue();
 
         await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
+        var repository = new AssetRepository(db);
         ((await repository.FindAssetAsync("front", default))!.FileId).Should().Be("file-0f2c");
         ((await repository.FindAssetAsync("legacy", default))!.FileId).Should().BeNull();
         ((await repository.FindExportFileAsync("draft-1", 2, default))!.FileId).Should().Be("file-export-1");
-        var products = await repository.GetProductsAsync(default);
+        var products = await new ProductRepository(db).GetProductsAsync(default);
         products.Select(product => product.Id).Should().Equal(new[] { "abaya", "nimcha" });
+        var draft = await db.Drafts.FindAsync("draft-1");
+        (draft!.UpdatedAt, draft.ArchivedAt).Should().Be((
+            new DateTimeOffset(2026, 9, 29, 7, 34, 56, TimeSpan.Zero),
+            new DateTimeOffset(2026, 9, 30, 7, 0, 0, TimeSpan.Zero)));
+        (await db.Drafts.FindAsync("draft-2"))!.UpdatedAt.Should().Be(DateTimeOffset.UnixEpoch);
+        (await db.Assets.FindAsync("front"))!.CreatedAt.Should().Be(DateTimeOffset.UnixEpoch);
         var requested = await db.GenerationJobs.FindAsync("job-1");
         requested!.RequestedBySubject.Should().Be(MarketingPostgres.Member.ToString("D"));
         var job = await db.GenerationJobs.FindAsync("job-2");
@@ -71,8 +75,18 @@ public sealed class ImportSqliteTests : IAsyncLifetime
         // SQLite kept 100 ns ticks at +05:00; PostgreSQL keeps the UTC instant to the microsecond.
         var created = new DateTimeOffset(2026, 10, 5, 7, 34, 56, TimeSpan.Zero).AddTicks(1_234_560);
         analysis!.CreatedAt.Should().Be(created);
-        var name = await ScalarAsync("SELECT json->>'name' FROM marketing.metadata WHERE id = 'inquiry:a1'");
+        var name = await ScalarAsync("SELECT json->>'name' FROM marketing.metadata WHERE id = 'setting:other'");
         name.Should().Be("Жилет \"quoted\"");
+        var inquiry = await db.Inquiries.FindAsync("a1");
+        inquiry!.Name.Should().Be("Жилет \"quoted\"");
+        (inquiry.HasConsent, inquiry.IsProductUnverified, inquiry.Status, inquiry.Revision)
+            .Should().Be((true, false, InquiryStatus.Contacted, 2));
+        inquiry.CreatedAt.Should().Be(
+            new DateTimeOffset(2026, 9, 29, 7, 34, 56, TimeSpan.Zero).AddTicks(1_234_560));
+        (await db.InquiryActivities.FindAsync("a1", 2))!.Actor.Should().Be("member-1");
+        (await ScalarAsync("SELECT channel FROM marketing.schedules WHERE id = 'plan-1'")).Should().Be("x");
+        (await ScalarAsync("SELECT draft_id FROM marketing.announced_stories WHERE link LIKE '%/two/'"))
+            .Should().Be("draft-2");
     }
 
     [Fact]
@@ -101,7 +115,7 @@ public sealed class ImportSqliteTests : IAsyncLifetime
     {
         LegacyStore.Create(Store);
         await ScalarAsync("""
-            INSERT INTO marketing.products (id, json) VALUES ('fresh', '{"id":"fresh"}') RETURNING 1
+            INSERT INTO marketing.products (id, json, source) VALUES ('fresh', '{"id":"fresh"}', 'seed') RETURNING 1
             """);
 
         var (exit, _, result) = await ImportAsync();
@@ -207,8 +221,7 @@ public sealed class ImportSqliteTests : IAsyncLifetime
         (await ScalarAsync($"SELECT ('{raw}'::jsonb)::text")).Should().Be(expected);
     }
 
-    /// <summary>Runs the verb with the store in the data folder and returns its exit, output and parsed result
-    /// line.</summary>
+    /// <summary>Runs the verb with the store in the data folder and returns its exit and output.</summary>
     private async Task<(int Exit, string Output, JsonElement Result)> ImportAsync(params string[] arguments)
     {
         var settings = MarketingTestIdentity.Settings();

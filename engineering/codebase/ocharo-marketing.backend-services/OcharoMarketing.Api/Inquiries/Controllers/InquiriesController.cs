@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using OcharoMarketing.Api.Access;
-using OcharoMarketing.Application.Inquiries;
+using OcharoMarketing.Api.Inquiries.Extensions;
+using OcharoMarketing.Api.Inquiries.Models;
+using OcharoMarketing.Api.Inquiries.RateLimits;
 using OcharoMarketing.Application.Inquiries.Commands;
+using OcharoMarketing.Application.Inquiries.Models;
 using OcharoMarketing.Application.Inquiries.Queries;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
@@ -14,7 +17,7 @@ namespace OcharoMarketing.Api.Inquiries.Controllers;
 public sealed class InquiriesController(ISender sender) : ControllerBase
 {
     [HttpPost("api/public/inquiries")]
-    [EnableRateLimiting("public-inquiries")]
+    [EnableRateLimiting(InquiryRateLimitPolicy.Name)]
     [RequestSizeLimit(12_000)]
     public async Task<IActionResult> Submit(InquiryInput input, CancellationToken ct)
     {
@@ -33,21 +36,41 @@ public sealed class InquiriesController(ISender sender) : ControllerBase
     [HttpGet("api/marketing/inquiries")]
     public async Task<IActionResult> List(
         [FromQuery] string? status,
-        [FromQuery] string? search,
         [FromQuery] string? followUp,
         [FromQuery] int offset = 0,
         [FromQuery] int limit = 50,
         CancellationToken ct = default)
     {
-        var query = new InquiriesGetQuery
+        var query = new InquiryGetAllQuery
         {
             Status = status,
-            Search = search,
             FollowUp = followUp,
             Offset = offset,
             Limit = limit,
         };
         var result = await sender.SendAsync(query, ct);
+
+        return result.Match<IActionResult>(
+            ok => Ok(ok.Data),
+            fail => this.ToProblem(fail.Error));
+    }
+
+    /// <summary>Searches by a body: the text can be a phone number, and proxies keep addresses.</summary>
+    [HttpPost("api/marketing/inquiries/search")]
+    [ReadRoute]
+    public async Task<IActionResult> Search(SearchInquiriesApiRequest request, CancellationToken ct)
+    {
+        var result = await sender.SendAsync(request.ToQuery(), ct);
+
+        return result.Match<IActionResult>(
+            ok => Ok(ok.Data),
+            fail => this.ToProblem(fail.Error));
+    }
+
+    [HttpGet("api/marketing/inquiries/{id}")]
+    public async Task<IActionResult> Get(string id, CancellationToken ct)
+    {
+        var result = await sender.SendAsync(new InquiryGetByIdQuery { Id = id }, ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -77,6 +100,7 @@ public sealed class InquiriesController(ISender sender) : ControllerBase
     }
 
     [HttpPut("api/marketing/inquiries/{id}")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> Update(
         string id,
         InquiryUpdate input,

@@ -1,35 +1,42 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using OcharoMarketing.Application.Cards.Models;
 using OcharoMarketing.Application.Cards.Services;
 using OcharoMarketing.Application.Core;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Operations.Models;
 using OcharoMarketing.Application.Posts.Models;
+using OcharoMarketing.Domain.Core.Enums;
 using OcharoMarketing.Domain.Deliveries.Entities;
+using OcharoMarketing.Domain.Deliveries.Enums;
+using OcharoMarketing.Domain.Posts.Enums;
 using OcharoMarketing.Infrastructure.Assets.Services;
+using OcharoMarketing.Infrastructure.Automation.Services;
 using OcharoMarketing.Infrastructure.Core;
 using OcharoMarketing.Infrastructure.Operations.Services;
 using OcharoMarketing.Infrastructure.Posts.Services;
+using OcharoMarketing.Infrastructure.Providers;
+using OcharoMarketing.Persistence;
+using OcharoMarketing.Persistence.Assets.Repositories;
+using OcharoMarketing.Persistence.Automation.Repositories;
 using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Persistence.Deliveries.Repositories;
 using OcharoMarketing.Persistence.Operations.Repositories;
+using OcharoMarketing.Persistence.Posts.Repositories;
+using OcharoMarketing.Persistence.Products.Repositories;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
-using OcharoMarketing.Infrastructure.Automation;
-using OcharoMarketing.Infrastructure.Providers;
-using OcharoMarketing.Persistence;
 using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Operations;
 
-/// <summary>Real SQLite evidence for concurrent strategy editors, manual observations and honest monitor
-/// counts.</summary>
+/// <summary>Covers concurrent strategy editors, manual observations and the monitor's counts.</summary>
 public sealed class OperationsTests : IAsyncLifetime
 {
     private readonly MarketingDatabase database = new();
@@ -54,7 +61,7 @@ public sealed class OperationsTests : IAsyncLifetime
         initial.Should().AllSatisfy(x => { x.Active.Should().BeFalse(); x.WeeklyTarget.Should().Be(0); });
         var input = initial.Single(
             x =>
-                x.Channel == "instagram") with
+                x.Channel == ChannelType.Instagram) with
                 {
                     Active = true,
                     Audience = "International buyers",
@@ -63,19 +70,20 @@ public sealed class OperationsTests : IAsyncLifetime
                     Owner = "Designer",
                     WeeklyTarget = 3
                 };
-        var saved = await Service(first).SaveChannelAsync("instagram", input, default);
+        var saved = await Service(first).SaveChannelAsync(ChannelType.Instagram, input, default);
         saved.Revision.Should().Be(1);
         var error = (
             await FluentActions
                 .Awaiting(
-                    () => Service(second).SaveChannelAsync("instagram", input with { Purpose = "Lost edit" }, default))
+                    () => Service(second).SaveChannelAsync(
+                        ChannelType.Instagram, input with { Purpose = "Lost edit" }, default))
                 .Should()
                 .ThrowExactlyAsync<AppException>()).Which;
         ErrorStatus.Of(error).Should().Be(409);
-        ((await Service(second).ChannelsAsync(default)).Single(x => x.Channel == "instagram").Purpose)
+        ((await Service(second).ChannelsAsync(default)).Single(x => x.Channel == ChannelType.Instagram).Purpose)
             .Should()
             .Be("Recognition");
-        (await new DeliveryRepository(second).GetOperationsAsync(default)).Should().BeEmpty();
+        (await second.PublicationOperations.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -103,8 +111,8 @@ public sealed class OperationsTests : IAsyncLifetime
         var retry = await Service(
             reopened).RecordAsync(input with { Id = input.Id.ToUpperInvariant() }, "another-reviewer", default);
         retry.Should().Be(saved); (await Service(reopened).ObservationsAsync(default)).Should().ContainSingle();
-        (await new DeliveryRepository(reopened).GetOperationsAsync(default)).Should().BeEmpty();
-        (await new MarketingRepository(reopened).GetSchedulesAsync(default)).Should().BeEmpty();
+        (await reopened.PublicationOperations.CountAsync()).Should().Be(0);
+        (await new PostRepository(reopened).GetSchedulesAsync(default)).Should().BeEmpty();
         (
             ErrorStatus
                 .Of(
@@ -173,16 +181,17 @@ public sealed class OperationsTests : IAsyncLifetime
         await service.RecordAsync(
             input with { Id = Guid.NewGuid().ToString(), ObservedAt = clock.GetUtcNow(), Reach = 200 },
             "reviewer", default);
-        var repository = new MarketingRepository(db);
-        var draft = new DraftModel("draft", "Planned only", "product", "t02-bone", "en", "Caption", ["instagram"], [],
-            1, 1, "approved", clock.GetUtcNow(), clock.GetUtcNow());
+        var repository = new PostRepository(db);
+        var draft = new DraftModel("draft", "Planned only", "product", "t02-bone", LocaleType.En, "Caption",
+            [ChannelType.Instagram], [], 1, 1, DraftStatus.Approved, clock.GetUtcNow(), clock.GetUtcNow());
         await repository.SaveDraftAsync(draft, null, default);
         await repository.ApproveDraftAsync(draft.Id, 1, default);
         await repository.ScheduleAsync(
-            new("plan", "draft", 1, "instagram", clock.GetUtcNow().AddHours(-2), "planned", null, null, draft.Title),
+            new("plan", "draft", 1, ChannelType.Instagram, clock.GetUtcNow().AddHours(-2), ScheduleStatus.Planned, null,
+                null, draft.Title),
             default);
         var overview = await service.OverviewAsync(default);
-        var instagram = overview.Channels.Single(x => x.Strategy.Channel == "instagram");
+        var instagram = overview.Channels.Single(x => x.Strategy.Channel == ChannelType.Instagram);
         instagram.ManualPostsThisWeek.Should().Be(1); instagram.ConfirmedReceiptsThisWeek.Should().Be(0);
         instagram.DuePlans.Should().Be(1); overview.Observations.Length.Should().Be(2);
         overview.WeekStartsAt.Should().Be(new DateTimeOffset(2026, 9, 27, 19, 0, 0, TimeSpan.Zero));
@@ -200,13 +209,13 @@ public sealed class OperationsTests : IAsyncLifetime
             "Old post",
             "p",
             "t02-bone",
-            "en",
+            LocaleType.En,
             "Caption",
-            ["x"],
+            [ChannelType.X],
             [],
             1,
             1,
-            "approved",
+            DraftStatus.Approved,
             lastWeek,
             lastWeek);
         var snapshot = new PublicationSnapshotModel(
@@ -219,7 +228,7 @@ public sealed class OperationsTests : IAsyncLifetime
             "x",
             "x",
             1,
-            "published",
+            PublicationStatus.Published,
             "complete",
             lastWeek,
             lastWeek, lastWeek, clock.GetUtcNow(), "Receipt reconciled today", new("x", "published", "old-post"),
@@ -231,13 +240,13 @@ public sealed class OperationsTests : IAsyncLifetime
                 ScheduleId=operation.ScheduleId,
                 Provider="x",
                 ConnectionId="x",
-                Status="published",
+                Status=PublicationStatus.Published,
                 Json=MarketingJson.Write(operation)
             });
         await db.SaveChangesAsync();
         var overview = await service.OverviewAsync(default);
-        (overview.Channels.Single(x => x.Strategy.Channel == "x").ConfirmedReceiptsThisWeek).Should().Be(1);
-        (overview.Channels.Single(x => x.Strategy.Channel == "x").ManualPostsThisWeek).Should().Be(0);
+        (overview.Channels.Single(x => x.Strategy.Channel == ChannelType.X).ConfirmedReceiptsThisWeek).Should().Be(1);
+        (overview.Channels.Single(x => x.Strategy.Channel == ChannelType.X).ManualPostsThisWeek).Should().Be(0);
         // DTO and UI explicitly call this confirmations; no derived publication date exists for this receipt.
         MarketingJson.Write(overview).Should().NotContain("publishedThisWeek");
     }
@@ -246,12 +255,13 @@ public sealed class OperationsTests : IAsyncLifetime
     public async Task Overview_ShouldWarnOfNoSlotDeficit_WhenAChannelIsManualOnly()
     {
         await using var db = database.NewContext(); var service = Service(db);
-        var whatsapp = (await service.ChannelsAsync(default)).Single(x => x.Channel == "whatsapp");
+        var whatsapp = (await service.ChannelsAsync(default)).Single(x => x.Channel == ChannelType.Whatsapp);
         await service.SaveChannelAsync(
-            "whatsapp",
+            ChannelType.Whatsapp,
             whatsapp with { Active = true, WeeklyTarget = 2, Owner = "Operator" },
             default);
-        var result = (await service.OverviewAsync(default)).Channels.Single(x => x.Strategy.Channel == "whatsapp");
+        var result = (await service.OverviewAsync(default)).Channels
+            .Single(x => x.Strategy.Channel == ChannelType.Whatsapp);
         result.Warnings.Should().NotContain(x => x.Contains("slot count"));
     }
 
@@ -270,26 +280,33 @@ public sealed class OperationsTests : IAsyncLifetime
     }
 
     private EngagementInput Observation() =>
-        new(Guid.NewGuid().ToString(), "instagram", "https://example.test/posts/one", "Synthetic post", null,
+        new(Guid.NewGuid().ToString(), ChannelType.Instagram, "https://example.test/posts/one", "Synthetic post", null,
         clock.GetUtcNow().AddHours(-2), clock.GetUtcNow().AddHours(-1), 500, 100, 4, 2, 1, 3, null, null, null,
         "Synthetic manual Insights evidence");
 
     private OperationsService Service(OcharoMarketingDbContext db)
     {
-        var repository = new MarketingRepository(db);
+        var posts = new PostRepository(db);
+        var products = new ProductRepository(db);
+        var storedAssets = new AssetRepository(db);
+        var settings = new AutomationRepository(db);
         var assets = new LocalAssetService(
-            repository,
+            storedAssets,
+            posts,
             new LocalFileBlobRepository(blobs),
             Options.Create(new MarketingOptions()));
-        var marketing = new MarketingService(repository, assets, new Cards(), clock);
-        var automation = new AutomationService(repository, marketing, new Cards(), clock);
+        var marketing = new MarketingService(
+            posts, products, storedAssets, assets, new Cards(), clock);
+        var automation = new AutomationService(
+            settings, posts, products, new MarketingRepository(db), marketing, new Cards(), clock);
         var catalogue = new CatalogueSyncService(
-            repository,
+            products,
+            storedAssets,
             assets,
             new HttpClient(new NeverHttp()),
             Options.Create(new MarketingOptions()));
-        return new(new OperationsRepository(db), repository, new DeliveryRepository(db), automation,
-            new AutomationRunner(catalogue, automation, repository, clock, new WorkerHealthService(clock),
+        return new(new OperationsRepository(db), posts, new DeliveryRepository(db, posts), automation,
+            new AutomationRunner(catalogue, automation, settings, clock, new WorkerHealthService(clock),
                 NullLogger<AutomationRunner>.Instance, MarketingPostgres.NoStore()),
             TestDeliveryPolicy.Create(new ConfigurationBuilder().Build(), new TelegramProviderOptions(),
                 new XProviderOptions()),

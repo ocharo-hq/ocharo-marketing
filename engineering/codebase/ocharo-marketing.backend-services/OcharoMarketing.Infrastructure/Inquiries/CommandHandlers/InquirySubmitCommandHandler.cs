@@ -1,13 +1,13 @@
-using OcharoMarketing.Application.Inquiries;
 using OcharoMarketing.Application.Inquiries.Commands;
 using OcharoMarketing.Application.Inquiries.Models;
+using OcharoMarketing.Application.Inquiries.Services;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoMarketing.Infrastructure.Inquiries.CommandHandlers;
 
 /// <summary>Handles <see cref="InquirySubmitCommand"/>.</summary>
-internal sealed class InquirySubmitCommandHandler(InquiryService inquiries)
+internal sealed class InquirySubmitCommandHandler(IInquiryService inquiries)
     : ICommandHandler<InquirySubmitCommand, AppResult<InquirySubmissionModel>>
 {
     /// <inheritdoc />
@@ -15,8 +15,8 @@ internal sealed class InquirySubmitCommandHandler(InquiryService inquiries)
         InquirySubmitCommand request,
         CancellationToken ct)
     {
-        var (id, reused) = await inquiries.SubmitAsync(request.Input, ct);
+        var submission = await inquiries.SubmitAsync(request.Input, ct);
 
-        return AppResult<InquirySubmissionModel>.Ok(new InquirySubmissionModel(id, reused));
+        return AppResult<InquirySubmissionModel>.Ok(submission);
     }
 }

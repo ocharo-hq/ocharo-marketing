@@ -6,15 +6,15 @@ using WoD.Sdk.Beta.Be.Mediator.Result;
 
 namespace OcharoMarketing.Infrastructure.Posts.CommandHandlers;
 
-/// <summary>Handles <see cref="DraftScheduleCommand"/>.</summary>
+/// <summary>Handles <see cref="DraftScheduleCommand"/>, and answers with the channel limits the plan breaks.</summary>
 internal sealed class DraftScheduleCommandHandler(MarketingService posts)
     : ICommandHandler<DraftScheduleCommand, AppResult<ScheduleModel>>
 {
     /// <inheritdoc />
     public async ValueTask<AppResult<ScheduleModel>> HandleAsync(DraftScheduleCommand request, CancellationToken ct)
     {
-        var data = await posts.ScheduleAsync(request.Id, request.Input, ct);
+        var plan = await posts.ScheduleAsync(request.Id, request.Input, ct);
 
-        return AppResult<ScheduleModel>.Ok(data);
+        return AppResult<ScheduleModel>.Ok(await posts.ExplainLimitsAsync(plan, ct));
     }
 }

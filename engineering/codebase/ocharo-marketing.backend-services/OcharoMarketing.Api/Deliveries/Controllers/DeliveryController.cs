@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using OcharoMarketing.Api.Access;
+using OcharoMarketing.Api.Deliveries.Models;
 using OcharoMarketing.Application.Deliveries.Commands;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Deliveries.Queries;
@@ -13,6 +15,7 @@ namespace OcharoMarketing.Api.Deliveries.Controllers;
 public sealed class DeliveryController(ISender sender) : ControllerBase
 {
     [HttpPost("connections/{id}/verify")]
+    [WritePermission(MarketingAccess.ApprovePermission)]
     public async Task<IActionResult> Verify(string id, CancellationToken ct)
     {
         var result = await sender.SendAsync(new ConnectionVerifyCommand { Id = id }, ct);
@@ -23,9 +26,11 @@ public sealed class DeliveryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("schedules/{id}/cancel")]
-    public async Task<IActionResult> CancelSchedule(string id, CancellationToken ct)
+    [WritePermission(MarketingAccess.ApprovePermission)]
+    public async Task<IActionResult> CancelSchedule(string id, CancelScheduleInput input, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new ScheduleCancelCommand { Id = id }, ct);
+        var command = new ScheduleCancelCommand { Id = id, ExpectedScheduledAt = input.ExpectedScheduledAt };
+        var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -33,6 +38,7 @@ public sealed class DeliveryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("schedules/{id}/queue")]
+    [WritePermission(MarketingAccess.ApprovePermission)]
     public async Task<IActionResult> Queue(
         string id,
         QueuePublicationInput input,
@@ -57,9 +63,31 @@ public sealed class DeliveryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("schedules/{id}/reconcile")]
+    [WritePermission(MarketingAccess.ApprovePermission)]
     public async Task<IActionResult> Reconcile(string id, CancellationToken ct)
     {
         var result = await sender.SendAsync(new ReceiptReconcileCommand { ScheduleId = id }, ct);
+
+        return result.Match<IActionResult>(
+            ok => Ok(ok.Data),
+            fail => this.ToProblem(fail.Error));
+    }
+
+    /// <summary>Settles an unknown delivery by the word of an operator who may approve posts.</summary>
+    [HttpPost("schedules/{id}/reconcile/confirm")]
+    [WritePermission(MarketingAccess.ApprovePermission)]
+    public async Task<IActionResult> Confirm(
+        string id,
+        ConfirmPublicationInput input,
+        CancellationToken ct)
+    {
+        var command = new PublicationConfirmCommand
+        {
+            ScheduleId = id,
+            Input = input,
+            ConfirmedBy = MarketingCaller.UserId(HttpContext),
+        };
+        var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(
             ok => Ok(ok.Data),
@@ -77,6 +105,7 @@ public sealed class DeliveryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("schedules/{id}/metrics/refresh")]
+    [WritePermission(MarketingAccess.EditPermission)]
     public async Task<IActionResult> Refresh(string id, CancellationToken ct)
     {
         var result = await sender.SendAsync(new MetricsRefreshCommand { ScheduleId = id }, ct);

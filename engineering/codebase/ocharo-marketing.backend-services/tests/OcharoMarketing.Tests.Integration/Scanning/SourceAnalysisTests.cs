@@ -1,15 +1,16 @@
 using System.Security.Cryptography;
-using Microsoft.EntityFrameworkCore;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using OcharoMarketing.Application.Assets.Models;
 using OcharoMarketing.Application.Assets.Services;
+using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Application.Scanning.Models;
+using OcharoMarketing.Domain.Scanning;
+using OcharoMarketing.Domain.Scanning.Enums;
+using OcharoMarketing.Infrastructure.Scanning.Services;
+using OcharoMarketing.Persistence.Scanning.Repositories;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
-using OcharoMarketing.Application.Providers;
-using OcharoMarketing.Application.Scanning;
-using OcharoMarketing.Domain.Scanning;
-using OcharoMarketing.Infrastructure.Scanning;
-using OcharoMarketing.Persistence.Scanning;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Scanning;
@@ -33,7 +34,7 @@ public sealed class SourceAnalysisTests : IAsyncLifetime
         SourceAnalysisModel initial = await service.AnalyzeAsync(input, default);
         SourceAnalysisModel replay = await service.AnalyzeAsync(input, default);
         replay.Id.Should().Be(initial.Id);
-        replay.Status.Should().Be("ready");
+        replay.Status.Should().Be(SourceAnalysisStatus.Ready);
         broker.Calls.Should().Be(1);
         replay.Sources.Should().ContainSingle().Which.Sha256.Should().Be(assets.Content.Asset.Sha256);
         replay.ReviewedText.Should().BeNull();
@@ -57,7 +58,7 @@ public sealed class SourceAnalysisTests : IAsyncLifetime
             initial = await service.AnalyzeAsync(Input(), default);
             SourceAnalysisModel reviewed = await service.ReviewAsync(
                 initial.Id, new SourceReviewInput(initial.Revision, "Approved wording"), default);
-            reviewed.Status.Should().Be("reviewed");
+            reviewed.Status.Should().Be(SourceAnalysisStatus.Reviewed);
             reviewed.SuggestedText.Should().Be(initial.SuggestedText);
             reviewed.ReviewedText.Should().Be("Approved wording");
         }
@@ -82,7 +83,8 @@ public sealed class SourceAnalysisTests : IAsyncLifetime
             initial.Id,
             new SourceReviewInput(initial.Revision, "Reviewed"),
             default)).Should().ThrowExactlyAsync<AppException>()).Which)).Should().Be(409);
-        ((await service.ListAsync(default)).Should().ContainSingle().Which.Status).Should().Be("ready");
+        ((await service.ListAsync(default)).Should().ContainSingle().Which.Status)
+            .Should().Be(SourceAnalysisStatus.Ready);
     }
 
     [Fact]
@@ -105,7 +107,7 @@ public sealed class SourceAnalysisTests : IAsyncLifetime
         broker.Throw = true;
         SourceAnalysisInput input = Input();
         SourceAnalysisModel failed = await service.AnalyzeAsync(input, default);
-        failed.Status.Should().Be("failed");
+        failed.Status.Should().Be(SourceAnalysisStatus.Unknown);
         failed.Message.Should().Contain("unknown");
         failed.Message.Should().NotContain("secret");
         await service.AnalyzeAsync(input, default);
@@ -121,7 +123,7 @@ public sealed class SourceAnalysisTests : IAsyncLifetime
         broker.Result = new ContentAssistanceResult(
             BrokerOutcome.Rejected, "openai", null, "not_enabled", "secret raw detail");
         SourceAnalysisModel unavailable = await service.AnalyzeAsync(Input(), default);
-        unavailable.Status.Should().Be("unavailable");
+        unavailable.Status.Should().Be(SourceAnalysisStatus.Unavailable);
         unavailable.SuggestedText.Should().BeNull();
         unavailable.Message.Should().NotContain("secret");
         (ErrorStatus.Of((await FluentActions.Awaiting(() => service.ReviewAsync(
@@ -139,7 +141,7 @@ public sealed class SourceAnalysisTests : IAsyncLifetime
         SourceAnalysisInput input = Input();
         SourceAnalysisModel initial = await service.AnalyzeAsync(input, default);
         await context.Set<SourceAnalysisRecord>().Where(x => x.Id == initial.Id)
-            .ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, "pending"));
+            .ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, SourceAnalysisStatus.Pending));
         ErrorStatus.Of((await FluentActions.Awaiting(() =>
             service.AnalyzeAsync(input, default)).Should().ThrowExactlyAsync<AppException>()).Which).Should().Be(409);
         broker.Calls.Should().Be(1);

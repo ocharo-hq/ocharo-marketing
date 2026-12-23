@@ -11,8 +11,7 @@ using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 
 namespace OcharoMarketing.Tests.E2E.Core;
 
-/// <summary>A refused command answers its status as a problem through the be sdk's problem factory, with the
-/// <c>code</c>, title and detail the desk read before the mediator, uncached.</summary>
+/// <summary>Covers a refused command's answer: its status, code, title and detail as a problem, uncached.</summary>
 public sealed class MarketingProblemTests
 {
     [Fact]
@@ -23,10 +22,11 @@ public sealed class MarketingProblemTests
 
         using var response = await client.PostAsJsonAsync(
             "/api/marketing/generation-jobs",
-            new { provider = "openai", prompt = "A linen dress" });
+            new { operationId = Guid.NewGuid(), provider = "openai", prompt = "A linen dress" });
 
         var problem = await ProblemAsync(response, HttpStatusCode.Conflict);
         (problem.GetProperty("code").GetString()).Should().Be("Conflict");
+        (problem.GetProperty("reason").GetString()).Should().Be("not_configured");
         (problem.GetProperty("title").GetString()).Should().Be("Marketing command rejected");
         (problem.GetProperty("detail").GetString()).Should().Be("This image provider is not enabled and configured.");
         (problem.GetProperty("instance").GetString()).Should().Be("/api/marketing/generation-jobs");
@@ -49,6 +49,7 @@ public sealed class MarketingProblemTests
         {
             { new ByteArrayContent([]), "file", "empty.png" },
             { new StringContent("Test"), "provenance" },
+            { new StringContent(Guid.NewGuid().ToString()), "operationId" },
         };
 
         using var response = await client.PostAsync("/api/marketing/assets", form);
@@ -68,6 +69,7 @@ public sealed class MarketingProblemTests
         {
             { new ByteArrayContent([1, 2, 3]), "file", "notes.png" },
             { new StringContent("Test"), "provenance" },
+            { new StringContent(Guid.NewGuid().ToString()), "operationId" },
         };
 
         using var response = await client.PostAsync("/api/marketing/assets", form);

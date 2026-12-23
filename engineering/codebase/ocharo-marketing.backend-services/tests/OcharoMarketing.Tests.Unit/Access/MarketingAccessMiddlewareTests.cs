@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using AwesomeAssertions;
@@ -8,62 +10,46 @@ using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 
 namespace OcharoMarketing.Tests.Unit.Access;
 
-/// <summary>Which writes need <c>marketing:edit</c> and which also need <c>marketing:approve</c>, in any letter case,
-/// and what
-/// the controllers learn about the caller. The BFF stays out: these run the access middleware on a resolved
-/// session.</summary>
+/// <summary>Covers the permission a write needs by its route, and what the controllers learn of the caller.</summary>
 public sealed class MarketingAccessMiddlewareTests
 {
-    [Theory]
-    [InlineData("/API/BLOG/ARTICLES/abc/PUBLISH")]
-    [InlineData("/api/blog/articles/abc/unpublish")]
-    [InlineData("/api/blog/articles/abc/archive")]
-    [InlineData("/api/marketing/drafts/abc/schedule")]
-    [InlineData("/api/marketing/drafts/abc/approve")]
-    [InlineData("/api/blog/articles/abc/restore")]
-    [InlineData("/api/marketing/schedules/abc/queue")]
-    [InlineData("/api/marketing/jobs/abc/retry")]
-    [InlineData("/api/marketing/jobs/abc/dispatch")]
-    [InlineData("/api/marketing/settings")]
-    [InlineData("/API/MARKETING/SETTINGS/")]
-    [InlineData("/api/marketing/schedules/abc/cancel")]
-    [InlineData("/api/marketing/schedules/abc/reconcile")]
-    [InlineData("/api/marketing/automation")]
-    [InlineData("/API/MARKETING/AUTOMATION/")]
-    [InlineData("/api/marketing/automation/fill")]
-    [InlineData("/Api/Marketing/Automation/Fill/")]
-    public async Task ApprovalWrites_ShouldNeedAnApprover(string path)
-    {
-        var editor = await InvokeAsync(Editor, path, "POST");
-        var owner = await InvokeAsync(Owner, path, "POST");
+    private const string Write = "/API/Marketing/Drafts/abc";
 
-        editor.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        owner.Response.StatusCode.Should().Be(StatusCodes.Status204NoContent);
+    [Theory]
+    [InlineData(MarketingAccess.EditPermission, StatusCodes.Status204NoContent)]
+    [InlineData(MarketingAccess.ApprovePermission, StatusCodes.Status403Forbidden)]
+    // A write route that declares nothing is held to the stricter permission.
+    [InlineData(null, StatusCodes.Status403Forbidden)]
+    public async Task Write_ShouldNeedThePermissionItsRouteDeclares(string? permission, int editorStatus)
+    {
+        foreach (var method in new[] { "POST", "PUT", "PATCH", "DELETE" })
+        {
+            (await InvokeAsync(Editor, Write, method, permission)).Response.StatusCode.Should().Be(editorStatus);
+            (await InvokeAsync(Viewer, Write, method, permission)).Response.StatusCode
+                .Should().Be(StatusCodes.Status403Forbidden);
+            (await InvokeAsync(Owner, Write, method, permission)).Response.StatusCode
+                .Should().Be(StatusCodes.Status204NoContent);
+        }
+    }
+
+    [Fact]
+    public async Task PostThatOnlyReads_ShouldStayOpenToEveryMember_AndClosedToVisitors()
+    {
+        (await InvokeOnAsync(Viewer, Write, "POST", [new ReadRouteAttribute()])).Response.StatusCode
+            .Should().Be(StatusCodes.Status204NoContent);
+        (await InvokeOnAsync(null, Write, "POST", [new ReadRouteAttribute()])).Response.StatusCode
+            .Should().Be(StatusCodes.Status401Unauthorized);
     }
 
     [Theory]
-    [InlineData("/api/marketing/automation/drafts", "POST")]
-    [InlineData("/API/MARKETING/AUTOMATION/CAPTION", "POST")]
-    [InlineData("/api/marketing/catalogue/sync", "POST")]
-    [InlineData("/api/marketing/automation", "GET")]
-    [InlineData("/api/marketing/settings", "GET")]
-    [InlineData("/api/marketing/drafts/abc/approve", "HEAD")]
-    [InlineData("/api/marketing/drafts/abc/approve", "OPTIONS")]
-    public async Task DraftWritesAndReads_ShouldStayOpenToEditors(string path, string method)
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    [InlineData("OPTIONS")]
+    public async Task Read_ShouldStayOpenToEveryMember_WhateverTheRouteDeclares(string method)
     {
-        ((await InvokeAsync(Editor, path, method)).Response.StatusCode).Should().Be(StatusCodes.Status204NoContent);
-    }
-
-    [Theory]
-    [InlineData("/api/marketing/inquiries/example", "PUT")]
-    [InlineData("/api/marketing/operations/channels/instagram", "PUT")]
-    [InlineData("/API/MARKETING/OPERATIONS/OBSERVATIONS", "POST")]
-    [InlineData("/api/marketing/assets/example", "DELETE")]
-    [InlineData("/api/marketing/assets/example", "PATCH")]
-    public async Task OperationsWrites_ShouldNeedAnEditorAndGrantNoApproval(string path, string method)
-    {
-        ((await InvokeAsync(Viewer, path, method)).Response.StatusCode).Should().Be(StatusCodes.Status403Forbidden);
-        ((await InvokeAsync(Editor, path, method)).Response.StatusCode).Should().Be(StatusCodes.Status204NoContent);
+        foreach (var permission in new[] { null, MarketingAccess.EditPermission, MarketingAccess.ApprovePermission })
+            (await InvokeAsync(Viewer, Write, method, permission)).Response.StatusCode
+                .Should().Be(StatusCodes.Status204NoContent);
     }
 
     [Theory]
@@ -87,22 +73,27 @@ public sealed class MarketingAccessMiddlewareTests
     }
 
     [Theory]
-    [InlineData(nameof(Owner), true)]
-    [InlineData(nameof(Editor), false)]
-    [InlineData(nameof(Viewer), false)]
-    public async Task Members_ShouldReachControllersWithTheirClaims(string name, bool canApprove)
+    [InlineData(nameof(Owner))]
+    [InlineData(nameof(Editor))]
+    [InlineData(nameof(Viewer))]
+    public async Task Members_ShouldReachControllersWithTheirClaims(string name)
     {
         var person = name switch { nameof(Owner) => Owner, nameof(Editor) => Editor, _ => Viewer };
 
         var context = await InvokeAsync(person, "/api/marketing/workspace", "GET");
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status204NoContent);
-        (context.Items["Ocharo.CanApprove"]).Should().Be(canApprove);
         (context.Items["Ocharo.OrganizationId"]).Should().Be(Organization.ToString("D"));
         (context.Items["Ocharo.UserId"]).Should().Be(person.Subject);
     }
 
-    private static async Task<DefaultHttpContext> InvokeAsync(Person? person, string path, string method)
+    private static Task<DefaultHttpContext> InvokeAsync(
+        Person? person, string path, string method, string? permission = null) => InvokeOnAsync(
+            person, path, method, permission is null ? [] : [new WritePermissionAttribute(permission)]);
+
+    /// <summary>Runs the middleware on a route that declares the given metadata.</summary>
+    private static async Task<DefaultHttpContext> InvokeOnAsync(
+        Person? person, string path, string method, object[] metadata)
     {
         var context = new DefaultHttpContext
         {
@@ -114,6 +105,12 @@ public sealed class MarketingAccessMiddlewareTests
         context.Request.Host = new HostString("localhost:8276");
         context.Response.Body = new MemoryStream();
         if (person is not null) context.User = Principal(person);
+        context.SetEndpoint(new RouteEndpoint(
+            _ => Task.CompletedTask,
+            RoutePatternFactory.Parse("/route"),
+            order: 0,
+            new EndpointMetadataCollection(metadata),
+            "route"));
         var middleware = new MarketingAccessMiddleware(next =>
         {
             next.Response.StatusCode = StatusCodes.Status204NoContent;

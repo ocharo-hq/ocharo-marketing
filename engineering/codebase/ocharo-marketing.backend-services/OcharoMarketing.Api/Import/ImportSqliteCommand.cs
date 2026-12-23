@@ -4,15 +4,8 @@ using OcharoMarketing.Persistence.Import;
 
 namespace OcharoMarketing.Api.Import;
 
-/// <summary>The <c>import-sqlite [--dry-run]</c> verb: copies the SQLite store an earlier release kept into PostgreSQL
-/// once (<see cref="SqliteImporter"/>), outside the <c>migrate</c> step.</summary>
-/// <remarks>
-///   - the store is <c>ConnectionStrings:OcharoMarketing</c>'s file, else <c>{Marketing:DataDirectory}/marketing.db</c>
-///   - exits <c>0</c> imported, verified by a dry run, already imported or nothing to import; <c>1</c> refused before
-///     any write; <c>2</c> failed and rolled back
-///   - prints a summary, then one last line <c>import-result {json}</c>: tables, counts, hashes, <c>dryRun</c> and
-///     outcome; never row data or a secret
-/// </remarks>
+/// <summary>Runs the <c>import-sqlite [--dry-run]</c> verb: copies an earlier SQLite store once.</summary>
+/// <remarks>Its last line is <c>import-result {json}</c>, never with row data; the exit code is 0, 1 or 2.</remarks>
 public static class ImportSqliteCommand
 {
     /// <summary>The verb's name, its first argument.</summary>
@@ -48,6 +41,8 @@ public static class ImportSqliteCommand
             result = await services.GetRequiredService<SqliteImporter>().RunAsync(source, dryRun, ct);
         }
 
+        if (result.Repairs is { } repairs)
+            await output.WriteLineAsync(repairs);
         await output.WriteLineAsync(Summary(result));
         await output.WriteLineAsync("import-result " + JsonSerializer.Serialize(new
         {

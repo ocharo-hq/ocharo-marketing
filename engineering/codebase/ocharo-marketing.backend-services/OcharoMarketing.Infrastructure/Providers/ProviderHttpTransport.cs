@@ -8,6 +8,9 @@ namespace OcharoMarketing.Infrastructure.Providers;
 /// <summary>Sends one bounded provider request without automatic side-effect retries.</summary>
 internal static class ProviderHttpTransport
 {
+    /// <summary>The code of a call its caller stopped before it began: the provider saw nothing of it.</summary>
+    internal const string StoppedCode = "cancelled_before_send";
+
     private const int MaximumResponseBytes = 67_108_864;
 
     internal static HttpRequestMessage Create(HttpMethod method, string uri, string? token = null)
@@ -18,22 +21,43 @@ internal static class ProviderHttpTransport
         return request;
     }
 
+    /// <summary>Sends a request once and reads its answer, both within the client's timeout.</summary>
+    /// <param name="client">The provider's client.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="sideEffect">Whether the provider may act on it, so a lost answer leaves it unknown.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
     internal static async Task<ProviderHttpReply> SendAsync(
         HttpClient client, HttpRequestMessage request, bool sideEffect, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
-            return new(BrokerOutcome.Rejected, null, "cancelled_before_send", "Operation cancelled before dispatch.");
+            return new(BrokerOutcome.Unavailable, null, StoppedCode, "The service stopped before the request.");
 
+        // The client's own timeout ends with the headers; a body that stalls must end the call too.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(client.Timeout);
+
+        var body = request.Content is null ? null : new ProviderRequestContent(request.Content);
+        request.Content = body;
+        var answered = false;
         try
         {
             using var response = await client.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
+                deadline.Token);
+            answered = true;
             string? requestId = response.Headers.TryGetValues("x-request-id", out var values)
                 ? values.FirstOrDefault() : null;
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                return new(BrokerOutcome.Unavailable, null, "http_429",
+                    "The provider asked to wait before another request.", requestId,
+                    await ProviderRetryAfter.ReadAsync(response, deadline.Token));
             if (!response.IsSuccessStatusCode)
             {
+                if (!sideEffect && ((int)response.StatusCode >= 500
+                    || response.StatusCode == HttpStatusCode.RequestTimeout))
+                    return new(BrokerOutcome.Unavailable, null, "http_" + (int)response.StatusCode,
+                        "The provider did not answer; its state is unread.", requestId);
                 var ambiguous = sideEffect && ((int)response.StatusCode >= 500 ||
                     response.StatusCode == HttpStatusCode.RequestTimeout
                         || (int)response.StatusCode is >= 300 and < 400);
@@ -47,16 +71,16 @@ internal static class ProviderHttpTransport
             if (response.Content.Headers.ContentLength > MaximumResponseBytes)
                 return InvalidSuccess(sideEffect, requestId);
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
             using var bounded = new MemoryStream();
             var buffer = new byte[81920];
             while (true)
             {
-                var count = await stream.ReadAsync(buffer, cancellationToken);
+                var count = await stream.ReadAsync(buffer, deadline.Token);
                 if (count == 0) break;
                 if (bounded.Length + count > MaximumResponseBytes)
                     return InvalidSuccess(sideEffect, requestId);
-                await bounded.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                await bounded.WriteAsync(buffer.AsMemory(0, count), deadline.Token);
             }
 
             using var document = JsonDocument.Parse(bounded.ToArray());
@@ -66,10 +90,14 @@ internal static class ProviderHttpTransport
         catch (Exception exception) when (
             exception is HttpRequestException or OperationCanceledException or JsonException or IOException)
         {
-            return new(sideEffect ? BrokerOutcome.Ambiguous : BrokerOutcome.Rejected, null,
-                sideEffect ? "outcome_unknown" : "read_failed",
-                sideEffect ? "Provider outcome is unknown; reconcile before retrying."
-                    : "Provider state could not be read.");
+            if (!sideEffect)
+                return new(BrokerOutcome.Unavailable, null, "read_failed", "Provider state could not be read.");
+            // No byte of the body left this host, so the provider has nothing to act on.
+            return body is { IsStarted: false } && !answered
+                ? new(BrokerOutcome.Unavailable, null, "not_sent",
+                    "The provider could not be reached; nothing was sent.")
+                : new(BrokerOutcome.Ambiguous, null, "outcome_unknown",
+                    "Provider outcome is unknown; reconcile before retrying.");
         }
     }
 

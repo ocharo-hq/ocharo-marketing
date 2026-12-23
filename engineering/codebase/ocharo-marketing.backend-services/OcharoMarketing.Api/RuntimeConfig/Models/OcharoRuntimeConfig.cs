@@ -2,8 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace OcharoMarketing.Api.RuntimeConfig.Models;
 
-/// <summary>The runtime-config document the Marketing SPA reads: each Ocharo app address under the key the SPA
-/// declares, left out when unset. The keys are the SPA's own names, so they keep their casing on the wire.</summary>
+/// <summary>Holds the addresses the SPA reads at startup, under the SPA's own names; unset ones are left out.</summary>
 public sealed record OcharoRuntimeConfig
 {
     [JsonPropertyName("OCHARO_DESK_URL")]

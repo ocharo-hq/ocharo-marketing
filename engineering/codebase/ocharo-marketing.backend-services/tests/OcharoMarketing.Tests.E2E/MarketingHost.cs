@@ -9,9 +9,7 @@ using Serilog.Core;
 
 namespace OcharoMarketing.Tests.E2E;
 
-/// <summary>An isolated Marketing host with its own PostgreSQL database (<see cref="MarketingPostgres"/>) and data
-/// folder, signed in through <see cref="MarketingTestIdentity"/>; <c>settings</c> apply last, so a test may change or
-/// clear (null) any default.</summary>
+/// <summary>Runs an isolated Marketing host with its own database and folder, signed in as a test member.</summary>
 internal sealed class MarketingHost : IAsyncDisposable
 {
     private MarketingHost(string root, string connectionString, WebApplicationFactory<Program> factory)
@@ -31,7 +29,7 @@ internal sealed class MarketingHost : IAsyncDisposable
 
     public static async Task<MarketingHost> CreateAsync(
         IReadOnlyDictionary<string, string?> settings, CapturedLogs? logs = null, bool realCookieScheme = false,
-        string? connectionString = null, string? root = null)
+        string? connectionString = null, string? root = null, Action<IWebHostBuilder>? configure = null)
     {
         root ??= Path.Combine(Path.GetTempPath(), "ocharo-marketing-host", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -51,6 +49,7 @@ internal sealed class MarketingHost : IAsyncDisposable
                 // The host logs through Serilog, which reads its sinks from the services.
                 if (logs is not null) services.AddSingleton<ILogEventSink>(logs);
             });
+            configure?.Invoke(builder);
         });
         return new MarketingHost(root, connectionString, factory);
     }

@@ -2,14 +2,10 @@ using OcharoMarketing.Application.Assets.Models;
 
 namespace OcharoMarketing.Application.Assets.Services;
 
-/// <summary>Defines private bounded immutable marketing asset storage: WoD Files when the host names one, the local
-/// blob
-/// folder otherwise and for assets stored before Files.</summary>
+/// <summary>Defines private, bounded, immutable asset storage: WoD Files, or the local blob folder.</summary>
 public interface IAssetService
 {
-    /// <summary>Reads an asset's bytes for server-side work (renders, exports, delivery, AI pipelines), checked against
-    /// its
-    /// SHA-256.</summary>
+    /// <summary>Reads an asset's bytes for server-side work, checked against its SHA-256.</summary>
     Task<PrivateAssetContent> ReadAsync(string id, CancellationToken cancellationToken);
 
     /// <summary>Opens an asset for the asset route: a Files link to redirect to, or checked local bytes.</summary>

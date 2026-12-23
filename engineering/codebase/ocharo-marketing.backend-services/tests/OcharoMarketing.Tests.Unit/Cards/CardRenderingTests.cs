@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using OcharoMarketing.Application.Cards;
 using OcharoMarketing.Application.Cards.Models;
 using OcharoMarketing.Infrastructure.Cards.Services;
 using OcharoMarketing.Tests.Support;
@@ -36,11 +37,11 @@ public sealed class CardRenderingTests
     public void Compose_ShouldRefuseAFabricPreset_WhenItsOwnFabricSourceIsMissing()
     {
         var service = new HtmlCardRenderingService(new UnusedRenderingBroker());
-        ArgumentException failure = FluentActions.Invoking(() =>
+        CardCompositionException failure = FluentActions.Invoking(() =>
             service
                 .Compose(CardFixtures.Input("Nimcha") with { PresetId = "t01-fabric-right" }))
                 .Should()
-                .ThrowExactly<ArgumentException>().Which;
+                .ThrowExactly<CardCompositionException>().Which;
         failure.Message.Should().Contain("matching fabric");
     }
 
@@ -49,7 +50,7 @@ public sealed class CardRenderingTests
     {
         var service = new HtmlCardRenderingService(new UnusedRenderingBroker());
         CardCompositionInput input = CardFixtures.Input("Nimcha") with { HeroImage = CardFixtures.Image(false) };
-        FluentActions.Invoking(() => service.Compose(input)).Should().ThrowExactly<ArgumentException>();
+        FluentActions.Invoking(() => service.Compose(input)).Should().ThrowExactly<CardCompositionException>();
     }
 
     [Theory]
@@ -62,7 +63,7 @@ public sealed class CardRenderingTests
         FluentActions
             .Invoking(() => service.Compose(CardFixtures.Input("Nimcha") with { Scale = scale }))
             .Should()
-            .ThrowExactly<ArgumentException>();
+            .ThrowExactly<CardCompositionException>();
     }
 
     [Fact]
@@ -71,7 +72,7 @@ public sealed class CardRenderingTests
         var service = new HtmlCardRenderingService(new UnusedRenderingBroker());
         CardImage png = CardFixtures.Image(true);
         FluentActions.Invoking(() => service.Compose(CardFixtures.Input("Nimcha") with
-        { HeroImage = png with { ContentType = "image/jpeg" } })).Should().ThrowExactly<ArgumentException>();
+        { HeroImage = png with { ContentType = "image/jpeg" } })).Should().ThrowExactly<CardCompositionException>();
     }
 
     [Fact]
@@ -81,8 +82,10 @@ public sealed class CardRenderingTests
         using SKImage image = SKImage.FromBitmap(bitmap);
         using SKData data = image.Encode(SKEncodedImageFormat.Png, 100);
         var service = new HtmlCardRenderingService(new UnusedRenderingBroker());
-        ArgumentException error = FluentActions.Invoking(() => service.Compose(CardFixtures.Input("Nimcha") with
-        { HeroImage = new CardImage(data.ToArray(), "image/png") })).Should().ThrowExactly<ArgumentException>().Which;
+        CardCompositionException error = FluentActions
+            .Invoking(() => service.Compose(CardFixtures.Input("Nimcha") with
+            { HeroImage = new CardImage(data.ToArray(), "image/png") }))
+            .Should().ThrowExactly<CardCompositionException>().Which;
         error.Message.Should().Contain("supported dimensions");
     }
 
@@ -94,6 +97,6 @@ public sealed class CardRenderingTests
             await service
                 .RenderAtlasPdfAsync(Array.Empty<CardAtlasItem>(), CancellationToken.None))
                 .Should()
-                .ThrowExactlyAsync<ArgumentException>();
+                .ThrowExactlyAsync<CardCompositionException>();
     }
 }

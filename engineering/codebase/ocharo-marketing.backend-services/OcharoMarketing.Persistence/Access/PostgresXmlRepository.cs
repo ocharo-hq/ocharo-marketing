@@ -5,10 +5,8 @@ using NpgsqlTypes;
 
 namespace OcharoMarketing.Persistence.Access;
 
-/// <summary>Keeps the Data Protection key ring in <c>marketing.data_protection_keys</c>, so every replica and restart
-/// opens the session cookies the last one sealed.</summary>
-/// <remarks>The key manager only appends key and revocation elements and reads them all back; the table is append-only.
-/// The interface is synchronous, so the calls block on the pool.</remarks>
+/// <summary>Keeps the Data Protection key ring in the database, so a restart still opens the session cookies.</summary>
+/// <remarks>The key manager's interface is synchronous, so the calls block; the table is append-only.</remarks>
 public sealed class PostgresXmlRepository(NpgsqlDataSource dataSource) : IXmlRepository
 {
     /// <inheritdoc />

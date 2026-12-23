@@ -6,15 +6,7 @@ using WoD.Sdk.Beta.Be.Identity.Core.Organizations;
 
 namespace OcharoMarketing.Api.Access;
 
-/// <summary>
-/// Admits a session to the private routes only as a member of the bound organization (<c>Marketing:OrganizationId</c>):
-/// the
-/// session's active organization must be it and carry a role there. Reads need the membership, writes
-/// <see cref="MarketingAccess.EditPermission"/>, approval writes <see cref="MarketingAccess.ApprovePermission"/> too.
-/// Runs
-/// after <c>UseIdentityBff</c>, which checks the session's <c>X-Csrf-Token</c>, and publishes who is calling to the
-/// controllers through <c>HttpContext.Items</c>; public requests and the session routes pass untouched.
-/// </summary>
+/// <summary>Admits only the bound organization's members to private routes, and checks a write's permission.</summary>
 public sealed class MarketingAccessMiddleware(RequestDelegate next, IOptions<MarketingAccessOptions> options)
 {
     public Task InvokeAsync(HttpContext http)
@@ -37,8 +29,7 @@ public sealed class MarketingAccessMiddleware(RequestDelegate next, IOptions<Mar
                 "This account is not a member of the Ocharo organization",
                 "organization_access_required");
 
-        var canApprove = user.HasOrganizationPermission(organization, MarketingAccess.ApprovePermission);
-        if (MarketingAccess.IsWrite(http.Request.Method))
+        if (MarketingAccess.IsWrite(http.Request.Method, http.GetEndpoint()))
         {
             if (!user.HasOrganizationPermission(organization, MarketingAccess.EditPermission))
                 return ProblemAsync(
@@ -46,7 +37,8 @@ public sealed class MarketingAccessMiddleware(RequestDelegate next, IOptions<Mar
                     StatusCodes.Status403Forbidden,
                     "Editing access is required",
                     "edit_permission_required");
-            if (!canApprove && MarketingAccess.NeedsApproval(http.Request))
+            if (MarketingAccess.NeedsApproval(http.GetEndpoint())
+                && !user.HasOrganizationPermission(organization, MarketingAccess.ApprovePermission))
                 return ProblemAsync(
                     http,
                     StatusCodes.Status403Forbidden,
@@ -54,7 +46,6 @@ public sealed class MarketingAccessMiddleware(RequestDelegate next, IOptions<Mar
                     "approval_permission_required");
         }
 
-        http.Items["Ocharo.CanApprove"] = canApprove;
         http.Items["Ocharo.OrganizationId"] = organization.ToString("D", CultureInfo.InvariantCulture);
         http.Items["Ocharo.UserId"] = subject;
         return next(http);

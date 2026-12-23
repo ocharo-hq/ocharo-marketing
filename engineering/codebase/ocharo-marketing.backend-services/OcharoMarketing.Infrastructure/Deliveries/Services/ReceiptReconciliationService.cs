@@ -1,8 +1,10 @@
 using OcharoMarketing.Application.Core;
+using OcharoMarketing.Application.Core.Constants;
 using OcharoMarketing.Application.Core.Errors;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Deliveries.Repositories;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Deliveries.Enums;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Infrastructure.Deliveries.Services;
@@ -15,31 +17,38 @@ public sealed class ReceiptReconciliationService(IDeliveryRepository repository,
     {
         var operation = await repository.FindOperationAsync(scheduleId, ct)
             ?? throw new AppException(MarketingErrors.NotFound("Publication operation not found."));
-        if (!operation.CanReconcile) throw new AppException(MarketingErrors.Conflict(operation.ReconciliationMessage));
+        if (!operation.CanReconcile) throw new AppException(MarketingErrors.Conflict(
+            ConflictReasonConstants.ReceiptMissing,
+            operation.ReconciliationMessage));
         var configured = policy.Destination(operation.ConnectionId);
         if (!policy.Settings.MetricReadsEnabled || configured is not { Configured: true, MetricReadsEnabled: true })
             throw new AppException(
                 MarketingErrors.Conflict(
+                    ConflictReasonConstants.NotConfigured,
                     "Read-only receipt verification is disabled. X reads require explicit opt-in and may "
                         + "consume provider credits."));
         var connection = await repository.FindConnectionAsync(operation.ConnectionId, ct);
         if (connection is null
-            || connection.VerificationStatus != "verified"
+            || connection.VerificationStatus != ConnectionVerificationStatus.Verified
             || connection.ConfigurationStamp != configured.ConfigurationStamp)
             throw new AppException(
-                MarketingErrors.Conflict("Verify the current original account before receipt reconciliation."));
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.ConnectionChanged,
+                    "Verify the current original account before receipt reconciliation."));
         var identity = MarketingJson.Read<DeliveryIdentityModel>(connection.Json);
         if (identity.AccountId != operation.Snapshot.Identity.AccountId
             || identity.DestinationId != operation.Snapshot.Identity.DestinationId)
             throw new AppException(
-                MarketingErrors.Conflict("The verified account differs from the frozen receipt owner."));
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.ConnectionChanged,
+                    "The verified account differs from the frozen receipt owner."));
         var now = time.GetUtcNow();
         var attempt = await repository.ReserveMetricReadAsync(
             scheduleId,
             identity.ConnectionId,
             connection.Revision,
             now,
-            policy.MaximumMetricReadsPerHour, policy.MetricCooldownSeconds, ct, "reconciliation");
+            policy.MaximumMetricReadsPerHour, policy.MetricCooldownSeconds, ct, MetricReadType.Reconciliation);
         ReceiptReconciliationResult result;
         try
         {

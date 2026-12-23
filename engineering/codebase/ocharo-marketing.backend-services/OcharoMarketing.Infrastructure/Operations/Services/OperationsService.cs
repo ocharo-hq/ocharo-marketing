@@ -1,10 +1,17 @@
+using OcharoMarketing.Application.Automation.Models;
 using OcharoMarketing.Application.Core;
+using OcharoMarketing.Application.Core.Constants;
 using OcharoMarketing.Application.Core.Errors;
-using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Deliveries.Repositories;
+using OcharoMarketing.Application.Operations.Constants;
 using OcharoMarketing.Application.Operations.Models;
 using OcharoMarketing.Application.Operations.Repositories;
-using OcharoMarketing.Infrastructure.Automation;
+using OcharoMarketing.Application.Posts.Repositories;
+using OcharoMarketing.Domain.Core;
+using OcharoMarketing.Domain.Core.Constants;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Core.Extensions;
+using OcharoMarketing.Infrastructure.Automation.Services;
 using OcharoMarketing.Infrastructure.Deliveries.Services;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
@@ -13,7 +20,7 @@ namespace OcharoMarketing.Infrastructure.Operations.Services;
 /// <summary>Channel strategy, recorded engagement and local monitoring; never contacts a social provider.</summary>
 public sealed class OperationsService(
     IOperationsRepository records,
-    IMarketingRepository marketing,
+    IPostRepository posts,
     IDeliveryRepository delivery,
     AutomationService automation,
     AutomationRunner runner,
@@ -21,30 +28,25 @@ public sealed class OperationsService(
     WorkerHealthService workers,
     TimeProvider time)
 {
-    public static readonly string[] Channels = [
-        "instagram",
-        "telegram",
-        "x",
-        "whatsapp",
-        "blog",
-        "atlas",
-        "wear",
-        "catalogue"];
+    /// <summary>How long after its time a waiting delivery counts as late.</summary>
+    private static readonly TimeSpan LateDelivery = TimeSpan.FromMinutes(5);
 
     public async Task<ChannelStrategyModel[]> ChannelsAsync(CancellationToken ct)
     {
         var values = (await records.ListAsync("channel:", ct))
             .Select(MarketingJson.Read<ChannelStrategyModel>)
             .ToDictionary(x => x.Channel);
-        return Channels.Select(channel => values.GetValueOrDefault(channel) ?? Default(channel)).ToArray();
+        return ChannelConstants.Strategy
+            .Select(channel => values.GetValueOrDefault(channel) ?? Default(channel))
+            .ToArray();
     }
 
     public async Task<ChannelStrategyModel> SaveChannelAsync(
-        string channel,
+        ChannelType channel,
         ChannelStrategyModel input,
         CancellationToken ct)
     {
-        Require(Channels.Contains(channel) && input.Channel == channel, "Choose a supported channel.");
+        Require(ChannelConstants.Strategy.Contains(channel) && input.Channel == channel, "Choose a supported channel.");
         Require(input.Revision >= 0 && input.WeeklyTarget is >= 0 and <= 100 && input.ReviewEveryDays is >= 1 and <= 90,
             "Weekly target must be 0–100 and review interval 1–90 days.");
         Require(
@@ -56,12 +58,13 @@ public sealed class OperationsService(
                 && input.ProfileUrl is { Length: <= 500 },
             "Keep channel fields within their displayed limits.");
         if (!string.IsNullOrWhiteSpace(input.ProfileUrl)) ValidateUrl(input.ProfileUrl);
-        var key = "channel:" + channel;
+        var key = "channel:" + channel.ToText();
         var raw = await records.ReadAsync(key, ct);
         var current = raw is null ? Default(channel) : MarketingJson.Read<ChannelStrategyModel>(raw);
         if (current.Revision != input.Revision)
             throw new AppException(
                 MarketingErrors.Conflict(
+                    ConflictReasonConstants.StaleRevision,
                     "This channel changed. Reload its saved version; your edits remain in the form."));
         var saved = input with
         {
@@ -74,18 +77,20 @@ public sealed class OperationsService(
             ProfileUrl = input.ProfileUrl.Trim(),
             UpdatedAt = time.GetUtcNow() };
         if (!await records.CompareExchangeAsync(key, raw, MarketingJson.Write(saved), ct))
-            throw new AppException(MarketingErrors.Conflict("This channel changed. Reload before saving."));
+            throw new AppException(MarketingErrors.Conflict(
+                ConflictReasonConstants.StaleRevision,
+                "This channel changed. Reload before saving."));
         return saved;
     }
 
-    public async Task<EngagementObservationModel[]> ObservationsAsync(CancellationToken ct) =>
-        (await records.ListAsync("engagement:", ct)).Select(MarketingJson.Read<EngagementObservationModel>)
-            .OrderByDescending(x => x.Observation.ObservedAt).ThenByDescending(x => x.RecordedAt).ToArray();
+    /// <summary>Lists the last recorded observations, last observed first.</summary>
+    public Task<IReadOnlyList<EngagementObservationModel>> ObservationsAsync(CancellationToken ct) =>
+        records.GetLatestObservationsAsync(OverviewConstants.MaximumObservations, ct);
 
     public async Task<EngagementObservationModel> RecordAsync(EngagementInput input, string actor, CancellationToken ct)
     {
         Require(Guid.TryParseExact(input.Id, "D", out _), "Provide the observation's unique identifier.");
-        Require(Channels.Contains(input.Channel), "Choose a supported channel.");
+        Require(ChannelConstants.Strategy.Contains(input.Channel), "Choose a supported channel.");
         Require(
             input.Title is { Length: > 0 and <= 160 } && !string.IsNullOrWhiteSpace(input.Title),
             "A post title is required (160 characters maximum).");
@@ -134,6 +139,7 @@ public sealed class OperationsService(
         if (previous.Observation != normalized)
             throw new AppException(
                 MarketingErrors.Conflict(
+                    ConflictReasonConstants.OperationReused,
                     "That observation identifier already records different values. Create a new observation."));
         return previous;
     }
@@ -141,93 +147,84 @@ public sealed class OperationsService(
     public async Task<OperationsOverviewModel> OverviewAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tashkent");
-        var local = TimeZoneInfo.ConvertTime(now, zone);
-        var monday = local.Date.AddDays(-((int)local.DayOfWeek + 6) % 7);
-        var start = new DateTimeOffset(monday, zone.GetUtcOffset(monday)).ToUniversalTime();
+        var start = TashkentCalendar.WeekStartOf(now);
         var end = start.AddDays(7);
         var strategies = await ChannelsAsync(ct);
-        var observations = await ObservationsAsync(ct);
-        var latest = observations
-            .GroupBy(x => (x.Observation.Channel, x.Observation.PostUrl))
-            .Select(group => group.First())
-            .ToArray();
-        var schedules = await marketing.GetSchedulesAsync(ct);
-        var operations = await delivery.GetOperationsAsync(ct);
-        var drafts = await marketing.GetDraftsAsync(ct);
         var settings = await automation.GetAsync(ct);
-        var cached = await delivery.GetCachedObservationsAsync(ct);
-        var summaries = strategies.Select(strategy =>
-        {
-            var channel = strategy.Channel;
-            var channelSchedules = schedules.Where(x => x.Channel == channel).ToArray();
-            var confirmed = operations
-                .Where(x => x.Provider == channel && x.Status == "published" && x.Receipt?.Stage == "published")
-                .ToArray();
-            var recent = confirmed.Count(x => x.UpdatedAt >= start && x.UpdatedAt < end);
-            var manual = latest.Where(x => x.Observation.Channel == channel).ToArray();
-            var manualCount = manual.Count(x => x.Observation.PublishedAt >= start && x.Observation.PublishedAt < end
-                && !confirmed.Any(op => op.ScheduleId == x.Observation.ScheduleId));
-            var providerDate = cached.Where(x => x.Provider == channel).Select(x => x.ObservedAt).Max();
-            var manualDate = manual.Select(x => (DateTimeOffset?)x.Observation.ObservedAt).Max();
-            var observed = new[] { providerDate, manualDate }.Max();
-            var slots = settings.Slots.Where(x => x.Channel == channel && x.Enabled)
-                .SelectMany(x => x.Days.Select(day => (day, x.Time))).Distinct().Count();
-            var warnings = new List<string>();
-            if (strategy.Active && strategy.WeeklyTarget > 0 && slots < strategy.WeeklyTarget && channel is "instagram"
-                or "telegram"
-                or "x")
-                warnings.Add("Weekly slot count is below the channel target.");
-            if (strategy.Active && (observed is null || now - observed > TimeSpan.FromDays(strategy.ReviewEveryDays)))
-                warnings.Add("Engagement review is due; missing observations are not zero results.");
-            if (strategy.Active && string.IsNullOrWhiteSpace(strategy.Owner))
-                warnings.Add("Choose who owns this channel.");
-            if (channelSchedules.Any(x => x.Status == "planned" && x.ScheduledAt < now))
-                warnings.Add("A planned post is overdue and has not been authorized for delivery.");
-            return new ChannelSummaryModel(
+        var counts = await records.CountPostingAsync(now, start, end, ct);
+        var countsOf = counts.Channels.ToDictionary(x => x.Channel);
+        var summaries = strategies
+            .Select(strategy => Summarize(
                 strategy,
-                slots,
-                channelSchedules.Count(
-                    x => x.ScheduledAt >= now && x.ScheduledAt < now.AddDays(7) && x.Status is "planned" or "queued"),
-                recent,
-                manualCount,
-                channelSchedules.Count(x => x.Status == "planned" && x.ScheduledAt < now),
-                observed,
-                warnings.ToArray());
-        }).ToArray();
-        return new(
+                countsOf.GetValueOrDefault(strategy.Channel) ?? new ChannelCountsModel { Channel = strategy.Channel },
+                CountSlots(settings, strategy.Channel),
+                now))
+            .ToArray();
+        var overdue = await posts.GetOverdueSchedulesAsync(now, OverviewConstants.MaximumAttention, ct);
+        var attention = await records.GetAttentionDeliveriesAsync(
+            now - LateDelivery,
+            OverviewConstants.MaximumAttention,
+            ct);
+        var metrics = await records.GetMetricsAsync(OverviewConstants.MaximumMetricPlans, 0, ct);
+        return new OperationsOverviewModel(
             now,
             start,
             end,
-            "Asia/Tashkent",
+            TashkentCalendar.ZoneId,
             summaries,
             workers.Read(),
             await runner.StatusAsync(ct),
             policy.Settings,
-            drafts.Count(
-                x =>
-                    x.ApprovedRevision == x.Revision
-                        && !schedules.Any(s => s.DraftId == x.Id && s.Status != "cancelled")),
-            operations.Count(x => x.Status == "queued"),
-            operations.Count(x => x.Status == "running"),
-            operations.Count(x => x.Status == "failed"),
-            operations.Count(x => x.Status == "unknown"), operations.Count(x => x.Status is "held" or "revoked"),
-            schedules
-                .Where(x => x.Status == "planned" && x.ScheduledAt < now)
-                .OrderBy(x => x.ScheduledAt)
-                .Take(100)
-                .ToArray(),
-            operations.Where(
-                x =>
-                    x.Status is "failed" or "unknown" or "held" or "revoked"
-                        || x.Status == "queued" && x.DueAt < now.AddMinutes(-5))
-                .OrderByDescending(x => x.UpdatedAt).Take(100).ToArray(),
-                observations.Take(200).ToArray(),
-                cached.ToArray(),
-                observations.Length);
+            counts.ApprovedUnplanned,
+            counts.Queued,
+            counts.Running,
+            counts.Failed,
+            counts.Unknown,
+            counts.Held,
+            [.. overdue],
+            [.. attention],
+            [.. await ObservationsAsync(ct)],
+            metrics.SelectMany(x => x.Observations).ToArray(),
+            counts.Observations);
     }
 
-    private static ChannelStrategyModel Default(string channel) =>
+    private static int CountSlots(AutomationSettingsModel settings, ChannelType channel) =>
+        settings.Slots
+            .Where(x => x.Channel == channel && x.Enabled)
+            .SelectMany(x => x.Days.Select(day => (day, x.Time)))
+            .Distinct()
+            .Count();
+
+    /// <summary>Joins a channel's strategy with its counts, and warns where they fall short of it.</summary>
+    private static ChannelSummaryModel Summarize(
+        ChannelStrategyModel strategy,
+        ChannelCountsModel counts,
+        int slots,
+        DateTimeOffset now)
+    {
+        var warnings = new List<string>();
+        if (strategy.Active && strategy.WeeklyTarget > 0 && slots < strategy.WeeklyTarget
+            && ChannelConstants.Slot.Contains(strategy.Channel))
+            warnings.Add("Weekly slot count is below the channel target.");
+        if (strategy.Active && (counts.LastObservedAt is null
+            || now - counts.LastObservedAt > TimeSpan.FromDays(strategy.ReviewEveryDays)))
+            warnings.Add("Engagement review is due; missing observations are not zero results.");
+        if (strategy.Active && string.IsNullOrWhiteSpace(strategy.Owner))
+            warnings.Add("Choose who owns this channel.");
+        if (counts.DuePlans > 0)
+            warnings.Add("A planned post is overdue and has not been authorized for delivery.");
+        return new ChannelSummaryModel(
+            strategy,
+            slots,
+            counts.UpcomingPlans,
+            counts.ConfirmedReceipts,
+            counts.ManualPosts,
+            counts.DuePlans,
+            counts.LastObservedAt,
+            [.. warnings]);
+    }
+
+    private static ChannelStrategyModel Default(ChannelType channel) =>
         new(channel, 0, false, "", "", "", "", "", "", 0, 7, null);
     private static void Require(bool valid, string message)
     {

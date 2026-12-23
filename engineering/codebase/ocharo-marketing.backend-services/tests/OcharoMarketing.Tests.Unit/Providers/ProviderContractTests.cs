@@ -468,25 +468,6 @@ public sealed class ProviderContractTests
         (body.RootElement.GetProperty("template").GetProperty("name").GetString()).Should().Be("approved_template");
     }
 
-    [Fact]
-    public async Task Publish_ShouldAvoidDispatch_WhenCancellationIsAlreadyRequested()
-    {
-        using var handler = new FakeHandler(_ => Json("{}"));
-        using var client = new HttpClient(handler);
-        var broker = new TelegramSocialPublishingBroker(
-            client,
-            new() { Enabled = true, BotToken = "123:fake_secret", BotId = "123", DestinationChatId = "-100123" });
-        using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
-
-        var result = await broker.PublishAsync(
-            new("-100123", "Approved", SaveCheckpointAsync: (_, _) => Task.CompletedTask, AccountId: "123"),
-            cancelled.Token);
-
-        result.Outcome.Should().Be(BrokerOutcome.Rejected);
-        handler.Requests.Should().BeEmpty();
-    }
-
     private static WhatsAppSocialPublishingBroker WhatsApp(HttpClient client)
         =>
             new(

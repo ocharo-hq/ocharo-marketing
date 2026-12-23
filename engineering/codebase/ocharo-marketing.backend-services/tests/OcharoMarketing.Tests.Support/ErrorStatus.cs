@@ -3,8 +3,7 @@ using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace OcharoMarketing.Tests.Support;
 
-/// <summary>Reads the HTTP status the host answers a thrown catalogue error with, through the host's own
-/// mapper.</summary>
+/// <summary>Reads the HTTP status the host's own mapper gives a thrown catalogue error.</summary>
 internal static class ErrorStatus
 {
     private static readonly MarketingErrorHttpStatusCodeMapper Mapper = new();

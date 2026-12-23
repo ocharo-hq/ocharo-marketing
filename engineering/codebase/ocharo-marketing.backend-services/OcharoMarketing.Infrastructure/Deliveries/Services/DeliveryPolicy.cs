@@ -3,6 +3,8 @@ using System.Text;
 using Microsoft.Extensions.Options;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Infrastructure.Core;
+using OcharoMarketing.Infrastructure.Deliveries.Models;
+using OcharoMarketing.Infrastructure.Deliveries.Settings;
 using OcharoMarketing.Infrastructure.Providers;
 
 namespace OcharoMarketing.Infrastructure.Deliveries.Services;
@@ -12,19 +14,22 @@ namespace OcharoMarketing.Infrastructure.Deliveries.Services;
 /// and <paramref name="x"/> stay as the brokers loaded them, so a reloaded identity holds delivery until a
 /// restart.</remarks>
 /// <param name="marketing">The live <c>Marketing</c> switches and limits.</param>
+/// <param name="publication">The live limits of a due post's delivery.</param>
 /// <param name="liveTelegram">The live <c>Providers:Telegram</c> section.</param>
 /// <param name="liveX">The live <c>Providers:X</c> section.</param>
 /// <param name="telegram">The Telegram identity the brokers loaded at boot.</param>
 /// <param name="x">The X identity the brokers loaded at boot.</param>
 public sealed class DeliveryPolicy(
     IOptionsMonitor<MarketingOptions> marketing,
+    IOptionsMonitor<PublicationSettings> publication,
     IOptionsMonitor<TelegramProviderOptions> liveTelegram,
     IOptionsMonitor<XProviderOptions> liveX,
     TelegramProviderOptions telegram,
     XProviderOptions x)
 {
     public DeliverySettingsModel Settings => new(marketing.CurrentValue.EnableLivePublishing,
-        marketing.CurrentValue.EnableMetricReads, marketing.CurrentValue.EnableAccountVerification);
+        marketing.CurrentValue.EnableMetricReads, marketing.CurrentValue.EnableAccountVerification,
+        (int)publication.CurrentValue.MaximumLateness.TotalMinutes);
     public int MaximumMetricReadsPerHour => marketing.CurrentValue.MaximumMetricReadsPerHour;
     public int MetricCooldownSeconds => marketing.CurrentValue.MetricRefreshCooldownSeconds;
     public ConfiguredDelivery? Destination(string provider)
@@ -68,14 +73,3 @@ public sealed class DeliveryPolicy(
         return new(provider, account ?? "", destination ?? "", configured, publish, metrics, stamp);
     }
 }
-
-/// <summary>Holds internal configured identity guards; never serialize this record in API responses.</summary>
-public sealed record ConfiguredDelivery(
-    string Provider,
-    string AccountId,
-    string DestinationId,
-    bool Configured,
-    bool PublishEnabled,
-    bool MetricReadsEnabled,
-    string ConfigurationStamp,
-    bool ReloadRequired = false);

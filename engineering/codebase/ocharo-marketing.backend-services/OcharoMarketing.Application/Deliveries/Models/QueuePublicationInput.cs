@@ -1,6 +1,6 @@
 namespace OcharoMarketing.Application.Deliveries.Models;
 
-/// <summary>Defines safe durable delivery workflow data.</summary>
+/// <summary>Carries what a queue action names: the revisions and the connection it was confirmed on.</summary>
 public sealed record QueuePublicationInput(
     int ExpectedDraftRevision,
     string ConnectionId,

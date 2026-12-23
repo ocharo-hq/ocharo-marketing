@@ -1,53 +1,14 @@
 namespace OcharoMarketing.Persistence.Import;
 
-/// <summary>How a copied column is held on each side, which fixes the canonical value both sides hash to.</summary>
-public enum ImportColumnKind
-{
-    /// <summary>SQLite <c>TEXT</c> to <c>text</c>; the string itself.</summary>
-    Text,
-
-    /// <summary>SQLite <c>TEXT</c> holding JSON to <c>jsonb</c>; the document with sorted keys and plain
-    /// numbers.</summary>
-    Document,
-
-    /// <summary>SQLite <c>INTEGER</c> to <c>integer</c>; the number.</summary>
-    Integer,
-
-    /// <summary>SQLite <c>INTEGER</c> Unix milliseconds to <c>timestamptz</c>; microseconds since the Unix
-    /// epoch.</summary>
-    UnixMilliseconds,
-
-    /// <summary>SQLite <c>TEXT</c> holding an EF Core <c>DateTimeOffset</c> to <c>timestamptz</c>; UTC microseconds
-    /// since the Unix epoch, PostgreSQL's resolution.</summary>
-    OffsetText,
-
-    /// <summary>SQLite <c>TEXT</c> holding an Identity id to a <c>uuid</c> keyed into Identity; its lowercase <c>D</c>
-    /// form. A text that is no uuid stays as it is, and the import counts it among the ids Identity does not
-    /// hold.</summary>
-    IdentityId,
-}
-
-/// <summary>One copied column: its SQLite name, its PostgreSQL name and kind, and whether it may be null.</summary>
-/// <param name="Source">The column in the SQLite store.</param>
-/// <param name="Target">The column in the <c>marketing</c> schema.</param>
-/// <param name="Kind">How each side holds it.</param>
-/// <param name="IsNullable">Whether a row may leave it null; a nullable column an older store lacks reads null.</param>
-public sealed record ImportColumn(string Source, string Target, ImportColumnKind Kind, bool IsNullable = false);
-
-/// <summary>One copied table, its columns in order and the key its rows sort by before hashing.</summary>
-/// <param name="Source">The table in the SQLite store.</param>
-/// <param name="Target">The table in the <c>marketing</c> schema.</param>
-/// <param name="Columns">Every column the EF model maps, in the order the import copies them.</param>
-/// <param name="KeyCount">How many leading columns form the primary key.</param>
-public sealed record ImportTable(string Source, string Target, IReadOnlyList<ImportColumn> Columns, int KeyCount = 1);
-
-/// <summary>Lists what <c>import-sqlite</c> copies: every table the SQLite-era EF model mapped, parents
-/// first.</summary>
-/// <remarks>The SQLite store carries no foreign keys and neither does the set, so the order only keeps referenced rows
-/// (drafts, schedules, connections) ahead of the rows naming them. <c>data_protection_keys</c> is no import target: the
-/// SQLite era kept its keys in files.</remarks>
+/// <summary>Lists the tables <c>import-sqlite</c> copies, parents first.</summary>
+/// <remarks>The store's <c>Metadata</c> rows split between five targets, each row in exactly one.</remarks>
 public static class SqliteImportTables
 {
+    private const string Inquiries = "\"Id\" GLOB 'inquiry:*'";
+    private const string Activities = "\"Id\" GLOB 'inquiry-activity:*'";
+    private const string Settings = "\"Id\" = 'setting:automation'";
+    private const string Stories = "\"Id\" = 'setting:blog-announced'";
+
     /// <summary>The SQLite tables the import reads past: EF's own bookkeeping.</summary>
     public static IReadOnlySet<string> Ignored { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -58,14 +19,64 @@ public static class SqliteImportTables
     /// <summary>Every copied table, parents first.</summary>
     public static IReadOnlyList<ImportTable> All { get; } =
     [
-        new("Products", "products", [Key("Id", "id"), Json("Json", "json")]),
-        new("Metadata", "metadata", [Key("Id", "id"), Json("Json", "json")]),
+        new("Products", "products",
+        [
+            Key("Id", "id"), Json("Json", "json"),
+            new("Source", "source", ImportColumnType.Text, Expression: """
+                CASE WHEN json_extract("Json", '$.sourceRevision') GLOB 'catalogue:*' THEN 'catalogue'
+                     WHEN json_extract("Json", '$.sourceRevision') GLOB 'platform:*' THEN 'platform'
+                     ELSE 'seed' END
+                """),
+        ]),
+        new("Metadata", "metadata", [Key("Id", "id"), Json("Json", "json")],
+            From: $"\"Metadata\" WHERE NOT ({Inquiries} OR {Activities} OR {Settings} OR {Stories})"),
+        new("Metadata", "inquiries",
+        [
+            new("id", "id", ImportColumnType.Text, Expression: "substr(\"Id\", 9)"),
+            Field("fingerprint", "fingerprint"), Field("name", "name"), Field("contactMethod", "contact_method"),
+            Field("contact", "contact"), Field("message", "message"), Field("sourcePath", "source_path"),
+            Field("productId", "product_id", isNullable: true),
+            new("productUnverified", "is_product_unverified", ImportColumnType.Boolean, Expression: "0"),
+            Field("consent", "has_consent", ImportColumnType.Boolean), Field("status", "status"),
+            Field("revision", "revision", ImportColumnType.Integer), Field("note", "note", isNullable: true),
+            Field("assignedTo", "assigned_to", isNullable: true),
+            Field("followUpAt", "follow_up_at", ImportColumnType.OffsetText, true),
+            Field("nextStep", "next_step", isNullable: true),
+            Field("createdAt", "created_at", ImportColumnType.OffsetText),
+            Field("updatedAt", "updated_at", ImportColumnType.OffsetText, true),
+        ], From: $"\"Metadata\" WHERE {Inquiries}"),
+        new("Metadata", "inquiry_activities",
+        [
+            new("inquiryId", "inquiry_id", ImportColumnType.Text,
+                Expression: "substr(\"Id\", 18, length(\"Id\") - 28)"),
+            Field("revision", "revision", ImportColumnType.Integer),
+            Field("recordedAt", "recorded_at", ImportColumnType.OffsetText), Field("actor", "actor"),
+            Field("status", "status"), Field("note", "note", isNullable: true),
+            Field("assignedTo", "assigned_to", isNullable: true),
+            Field("followUpAt", "follow_up_at", ImportColumnType.OffsetText, true),
+            Field("nextStep", "next_step", isNullable: true),
+        ], KeyCount: 2, From: $"\"Metadata\" WHERE {Activities}"),
+        new("Metadata", "automation_settings",
+        [
+            new("id", "id", ImportColumnType.Integer, Expression: "1"),
+            new("revision", "revision", ImportColumnType.Integer, Expression: "1"), Json("Json", "json"),
+        ], From: $"\"Metadata\" WHERE {Settings}"),
+        new("Metadata", "announced_stories",
+        [
+            new("link", "link", ImportColumnType.Text, Expression: "story.key"),
+            new("draftId", "draft_id", ImportColumnType.Text, Expression: "story.value"),
+        ], From: $"\"Metadata\", json_each(\"Metadata\".\"Json\") AS story WHERE \"Metadata\".{Stories}"),
         new("Assets", "assets",
-            [Key("Id", "id"), Json("Json", "json"), Text("BlobPath", "blob_path"), Text("FileId", "file_id", true)]),
+        [
+            Key("Id", "id"), Json("Json", "json"), Text("BlobPath", "blob_path"), Text("FileId", "file_id", true),
+            Recorded("createdAt", "created_at"),
+            Field("archivedAt", "archived_at", ImportColumnType.OffsetText, true),
+        ]),
         new("Drafts", "drafts",
         [
             Key("Id", "id"), Number("Revision", "revision"), Number("ApprovedRevision", "approved_revision", true),
-            Json("Json", "json"),
+            Json("Json", "json"), Recorded("updatedAt", "updated_at"),
+            Field("archivedAt", "archived_at", ImportColumnType.OffsetText, true),
         ]),
         new("DraftRevisions", "draft_revisions",
             [Key("Id", "id"), Text("DraftId", "draft_id"), Number("Revision", "revision"), Json("Json", "json")]),
@@ -78,7 +89,8 @@ public static class SqliteImportTables
         [
             Key("Id", "id"), Text("DraftId", "draft_id"), Number("DraftRevision", "draft_revision"),
             Milliseconds("ScheduledAt", "scheduled_at"), Text("Status", "status"), Json("Json", "json"),
-        ]),
+            Field("channel", "channel"),
+        ], From: "\"Schedules\" ORDER BY rowid"),
         new("GenerationJobs", "generation_jobs",
         [
             Key("Id", "id"), Text("Kind", "kind"), Text("Status", "status"), Json("PayloadJson", "payload_json"),
@@ -125,23 +137,33 @@ public static class SqliteImportTables
         ]),
     ];
 
-    private static ImportColumn Key(string source, string target) => new(source, target, ImportColumnKind.Text);
+    private static ImportColumn Key(string source, string target) => new(source, target, ImportColumnType.Text);
 
     private static ImportColumn Text(string source, string target, bool isNullable = false) =>
-        new(source, target, ImportColumnKind.Text, isNullable);
+        new(source, target, ImportColumnType.Text, isNullable);
 
     private static ImportColumn Json(string source, string target, bool isNullable = false) =>
-        new(source, target, ImportColumnKind.Document, isNullable);
+        new(source, target, ImportColumnType.Document, isNullable);
 
     private static ImportColumn Number(string source, string target, bool isNullable = false) =>
-        new(source, target, ImportColumnKind.Integer, isNullable);
+        new(source, target, ImportColumnType.Integer, isNullable);
 
     private static ImportColumn Milliseconds(string source, string target, bool isNullable = false) =>
-        new(source, target, ImportColumnKind.UnixMilliseconds, isNullable);
+        new(source, target, ImportColumnType.UnixMilliseconds, isNullable);
 
     private static ImportColumn Offset(string source, string target, bool isNullable = false) =>
-        new(source, target, ImportColumnKind.OffsetText, isNullable);
+        new(source, target, ImportColumnType.OffsetText, isNullable);
+
+    /// <summary>A column the store keeps only as a member of its row's document.</summary>
+    private static ImportColumn Field(
+        string member, string target, ImportColumnType kind = ImportColumnType.Text, bool isNullable = false) =>
+        new(member, target, kind, isNullable, $"json_extract(\"Json\", '$.{member}')");
+
+    /// <summary>An instant a list orders by; the earliest one when the row's document never recorded it.</summary>
+    private static ImportColumn Recorded(string member, string target) =>
+        new(member, target, ImportColumnType.OffsetText,
+            Expression: $"COALESCE(json_extract(\"Json\", '$.{member}'), '1970-01-01T00:00:00+00:00')");
 
     private static ImportColumn Identity(string source, string target) =>
-        new(source, target, ImportColumnKind.IdentityId, IsNullable: true);
+        new(source, target, ImportColumnType.IdentityId, IsNullable: true);
 }

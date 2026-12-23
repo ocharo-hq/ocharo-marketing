@@ -1,7 +1,4 @@
-using OcharoMarketing.Application.SystemStatus.Queries;
 using System.Reflection;
-using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -9,55 +6,73 @@ using Npgsql;
 using OcharoMarketing.Api.Core;
 using OcharoMarketing.Api.Core.Errors;
 using OcharoMarketing.Api.Import;
-using OcharoMarketing.Infrastructure.RuntimeConfig.Settings;
+using OcharoMarketing.Api.Inquiries.RateLimits;
+using OcharoMarketing.Application.Assets.Repositories;
 using OcharoMarketing.Application.Assets.Services;
+using OcharoMarketing.Application.Automation.Repositories;
 using OcharoMarketing.Application.Cards.Brokers;
 using OcharoMarketing.Application.Cards.Services;
 using OcharoMarketing.Application.Core.Repositories;
 using OcharoMarketing.Application.Deliveries.Repositories;
+using OcharoMarketing.Application.Generations.Repositories;
 using OcharoMarketing.Application.Generations.Services;
-using OcharoMarketing.Application.Inquiries;
+using OcharoMarketing.Application.Inquiries.Repositories;
+using OcharoMarketing.Application.Inquiries.Services;
 using OcharoMarketing.Application.Operations.Repositories;
+using OcharoMarketing.Application.Posts.Repositories;
+using OcharoMarketing.Application.Products.Repositories;
 using OcharoMarketing.Application.Providers;
-using OcharoMarketing.Application.Scanning;
+using OcharoMarketing.Application.Scanning.Repositories;
+using OcharoMarketing.Application.Scanning.Services;
+using OcharoMarketing.Application.SystemStatus.Queries;
 using OcharoMarketing.Infrastructure;
+using OcharoMarketing.Infrastructure.Assets.BackgroundServices;
 using OcharoMarketing.Infrastructure.Assets.Services;
-using OcharoMarketing.Infrastructure.Automation;
+using OcharoMarketing.Infrastructure.Automation.Services;
 using OcharoMarketing.Infrastructure.Cards.Brokers;
 using OcharoMarketing.Infrastructure.Cards.Services;
 using OcharoMarketing.Infrastructure.Cards.Settings;
 using OcharoMarketing.Infrastructure.Core;
+using OcharoMarketing.Infrastructure.Core.BackgroundServices;
 using OcharoMarketing.Infrastructure.Deliveries.BackgroundServices;
 using OcharoMarketing.Infrastructure.Deliveries.Services;
+using OcharoMarketing.Infrastructure.Deliveries.Settings;
 using OcharoMarketing.Infrastructure.Generations.BackgroundServices;
 using OcharoMarketing.Infrastructure.Generations.Services;
 using OcharoMarketing.Infrastructure.Import;
-using OcharoMarketing.Infrastructure.Inquiries;
+using OcharoMarketing.Infrastructure.Inquiries.Services;
 using OcharoMarketing.Infrastructure.Operations.Services;
 using OcharoMarketing.Infrastructure.Posts.Services;
 using OcharoMarketing.Infrastructure.Providers;
 using OcharoMarketing.Infrastructure.Providers.Brokers;
-using OcharoMarketing.Infrastructure.Scanning;
+using OcharoMarketing.Infrastructure.RuntimeConfig.Settings;
+using OcharoMarketing.Infrastructure.Scanning.BackgroundServices;
+using OcharoMarketing.Infrastructure.Scanning.Services;
 using OcharoMarketing.Persistence;
+using OcharoMarketing.Persistence.Assets.Repositories;
+using OcharoMarketing.Persistence.Automation.Repositories;
 using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Persistence.Deliveries.Repositories;
+using OcharoMarketing.Persistence.Generations.Repositories;
 using OcharoMarketing.Persistence.Import;
-using OcharoMarketing.Persistence.Inquiries;
+using OcharoMarketing.Persistence.Inquiries.Repositories;
 using OcharoMarketing.Persistence.Operations.Repositories;
-using OcharoMarketing.Persistence.Scanning;
+using OcharoMarketing.Persistence.Posts.Repositories;
+using OcharoMarketing.Persistence.Products.Repositories;
+using OcharoMarketing.Persistence.Scanning.Repositories;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore;
 using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Postgres;
 using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 using WoD.Sdk.Beta.Be.Files.Client;
-using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Configuration.ConfigCheck;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Options;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
 using WoD.Sdk.Beta.Be.Jobs.Core;
 using WoD.Sdk.Beta.Be.Jobs.Core.PersonOperations;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Mediator.Validation;
-using WoD.Sdk.Beta.Be.Foundation.Validation;
 using WoD.Sdk.Beta.Be.Observability.HealthChecks;
 using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using WoD.Sdk.Beta.Be.Web.ErrorMapping;
@@ -69,10 +84,11 @@ namespace OcharoMarketing.Api.Configurations;
 
 public static partial class HostConfiguration
 {
-    /// <summary>Registers the host-wide <c>Marketing</c> settings and declares the section Marketing's own root, so
-    /// <c>config check</c> and every boot refuse an invalid value or a key no record binds.</summary>
+    /// <summary>Registers the <c>Marketing</c> settings; an invalid value or an unknown key stops the boot.</summary>
     private static WebApplicationBuilder AddSettings(this WebApplicationBuilder builder)
     {
+        var allowsHttp = builder.Environment.IsDevelopment();
+        var origin = allowsHttp ? "must be an absolute http(s) address" : "must be an absolute HTTPS address";
         builder.Services.AddValidatedSettings<MarketingOptions>(
             builder.Configuration, MarketingOptions.SectionName, rules => rules
             .ValidateSetting(nameof(MarketingOptions.DataDirectory), "required",
@@ -83,21 +99,38 @@ public static partial class HostConfiguration
                 options => options.MaximumMetricReadsPerHour is >= 0 and <= 100, "must be from 0 to 100")
             .ValidateSetting(nameof(MarketingOptions.MetricRefreshCooldownSeconds), "range",
                 options => options.MetricRefreshCooldownSeconds >= 1, "must be at least 1")
-            .ValidateSetting(nameof(MarketingOptions.PlatformBaseUrl), "url",
-                options => IsOrigin(options.PlatformBaseUrl), "must be an absolute http(s) address")
             .ValidateSetting(nameof(MarketingOptions.CatalogueBaseUrl), "url",
-                options => IsOrigin(options.CatalogueBaseUrl), "must be an absolute http(s) address")
+                options => IsOrigin(options.CatalogueBaseUrl, allowsHttp), origin)
             .ValidateSetting(nameof(MarketingOptions.BlogBaseUrl), "url",
-                options => IsOrigin(options.BlogBaseUrl), "must be an absolute http(s) address"));
+                options => IsOrigin(options.BlogBaseUrl, allowsHttp), origin));
+        builder.Services.AddValidatedSettings<PublicationSettings>(
+            builder.Configuration, PublicationSettings.SectionName, rules => rules
+            .ValidateSetting(nameof(PublicationSettings.MaximumLateness), "range",
+                options => options.MaximumLateness > TimeSpan.Zero, "must be above zero")
+            .ValidateSetting(nameof(PublicationSettings.MaximumAttempts), "range",
+                options => options.MaximumAttempts >= 1, "must be at least 1")
+            .ValidateSetting(nameof(PublicationSettings.RetryDelay), "range",
+                options => options.RetryDelay > TimeSpan.Zero, "must be above zero")
+            .ValidateSetting(nameof(PublicationSettings.ClaimLease), "range",
+                options => options.ClaimLease > ProviderTimeout, "must be above a provider call's 5 minutes")
+            .ValidateSetting(nameof(PublicationSettings.ShutdownGrace), "range",
+                options => options.ShutdownGrace >= TimeSpan.Zero && options.ShutdownGrace < HostShutdown,
+                "must be from zero to below the host's 30 seconds"));
         builder.Services.AddSettingsRoot(MarketingOptions.SectionName);
         return builder;
     }
 
-    /// <summary>Tells whether an optional origin setting is unset or an absolute HTTP(S) address.</summary>
-    private static bool IsOrigin(string? value) =>
+    /// <summary>Tells whether an optional origin is unset or an absolute address of an allowed scheme.</summary>
+    private static bool IsOrigin(string? value, bool allowsHttp) =>
         string.IsNullOrWhiteSpace(value)
         || Uri.TryCreate(value, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+            && (uri.Scheme == Uri.UriSchemeHttps || allowsHttp && uri.Scheme == Uri.UriSchemeHttp);
+
+    /// <summary>The longest one provider call may take.</summary>
+    private static readonly TimeSpan ProviderTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a stopping host waits for its background services: the framework's default.</summary>
+    private static readonly TimeSpan HostShutdown = TimeSpan.FromSeconds(30);
 
     /// <summary>Holds the variable the be sdk reads Marketing's PostgreSQL connection from first.</summary>
     private const string ConnectionVariable = "DB_CONNECTION";
@@ -105,15 +138,11 @@ public static partial class HostConfiguration
     /// <summary>Holds the settings key of Marketing's PostgreSQL connection, read when the variable is unset.</summary>
     private const string ConnectionKey = "DatabaseSettings:ConnectionString";
 
-    /// <summary>Holds the connection string of the SQLite store an earlier release kept; unset, the store is
-    /// <c>{Marketing:DataDirectory}/marketing.db</c>.</summary>
+    /// <summary>Names the connection string of the SQLite store an earlier release kept.</summary>
     private const string SqliteStoreKey = "ConnectionStrings:OcharoMarketing";
 
-    /// <summary>Registers the product database: its connection (<c>DB_CONNECTION</c>, else
-    /// <c>DatabaseSettings:ConnectionString</c>), the context over the <c>marketing</c> schema, the schema's migration
-    /// set and the readiness check on <c>/health</c>.</summary>
-    /// <remarks>The connection resolves at first use, so a test host's settings decide, and a <c>migrate</c> run, which
-    /// connects through <c>Migrations:ConnectionString</c>, needs none.</remarks>
+    /// <summary>Registers the product database: connection, context, migration set and the readiness check.</summary>
+    /// <remarks>The connection resolves at first use, so a <c>migrate</c> run needs none.</remarks>
     private static WebApplicationBuilder AddPostgresDatabase(this WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton(provider => new DatabaseSettings
@@ -127,8 +156,7 @@ public static partial class HostConfiguration
         builder.Services.AddDbContext<OcharoMarketingDbContext>((provider, options) => options
             .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>())
             .UseSnakeCaseNamingConvention());
-        // The schema is the set's: its embedded SQL under its own history, lock and owner marker in `marketing`, beside
-        // Desk's and Identity's sets in the one product database.
+        // The set's embedded SQL owns the `marketing` schema, beside Desk's and Identity's sets in the one database.
         builder.Services.AddDatabaseBespokeMigrationSet(
             MarketingSchema.MigrationSet, typeof(OcharoMarketingDbContext).Assembly, migrations =>
             {
@@ -137,23 +165,20 @@ public static partial class HostConfiguration
                 migrations.Version = MigrationVersionMapper.ToVersion(typeof(HostConfiguration).Assembly);
                 // The release is the build's numeric version: a local build's informational version reads `dev`.
                 migrations.Release = typeof(OcharoMarketingDbContext).Assembly.GetName().Version?.ToString(3);
-                // A job's requester keys into Identity's published accounts and organizations: apply refuses until
-                // the `identity` set reaches the level that publishes them.
+                // A job's requester keys into Identity's accounts, so apply waits for the level that publishes them.
                 migrations.DependsOn(MarketingSchema.IdentitySet, MarketingSchema.IdentityLevel);
             });
         builder.Services.AddHealthChecks().AddDatabaseReadinessCheck<OcharoMarketingDbContext>();
         return builder;
     }
 
-    /// <summary>Reads Marketing's PostgreSQL connection string: <c>DB_CONNECTION</c>, else
-    /// <c>DatabaseSettings:ConnectionString</c>; null when both are blank.</summary>
+    /// <summary>Reads the connection string: <c>DB_CONNECTION</c>, else the settings; null when blank.</summary>
     internal static string? ConnectionString(IConfiguration configuration) =>
         configuration[ConnectionVariable] is { Length: > 0 } variable ? variable
         : configuration[ConnectionKey] is { Length: > 0 } value ? value
         : null;
 
-    /// <summary>Registers the gate over the SQLite store an earlier release kept, and the <c>import-sqlite</c> verb's
-    /// importer: until the import retires the store, data routes answer 503 and no worker writes.</summary>
+    /// <summary>Registers the gate over an earlier SQLite store and the <c>import-sqlite</c> importer.</summary>
     private static WebApplicationBuilder AddImportGate(this WebApplicationBuilder builder)
     {
         builder.Services.TryAddSingleton(TimeProvider.System);
@@ -165,16 +190,14 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Resolves the SQLite store's full path: the connection string's file, else <c>marketing.db</c> in the
-    /// data folder, each relative to the working directory as the earlier release opened it.</summary>
+    /// <summary>Resolves the SQLite store's full path: the connection string's file, else the data folder's.</summary>
     private static string SqliteStorePath(string? connectionString, string dataDirectory) =>
         Path.GetFullPath(connectionString is { Length: > 0 }
             && new SqliteConnectionStringBuilder(connectionString).DataSource is { Length: > 0 } file
                 ? file
                 : Path.Combine(dataDirectory, "marketing.db"));
 
-    /// <summary>Configures the pending-import gate: data routes answer 503 <c>import_pending</c> while the earlier
-    /// release's SQLite store waits for <c>import-sqlite</c>.</summary>
+    /// <summary>Configures the pending-import gate: data routes answer 503 while the SQLite store waits.</summary>
     private static IApplicationBuilder UseImportGate(this IApplicationBuilder app)
     {
         app.UseMiddleware<ImportPendingMiddleware>();
@@ -191,8 +214,7 @@ public static partial class HostConfiguration
                 gate.SourcePath);
     }
 
-    /// <summary>Registers the shared local blob storage: the whole asset store in a run without WoD Files, and the
-    /// assets and exports made before Files in a run with it.</summary>
+    /// <summary>Registers the local blob storage: every asset without WoD Files, else those made before it.</summary>
     private static WebApplicationBuilder AddBlobStorage(this WebApplicationBuilder builder)
     {
         var dataRoot = Path.GetFullPath(builder.Configuration["Marketing:DataDirectory"] ?? "App_Data");
@@ -201,14 +223,10 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Holds the root URL of the WoD Files instance Marketing stores its assets and draft exports in; unset,
-    /// they stay in the local blob folder.</summary>
+    /// <summary>Holds the root URL of WoD Files; unset, assets and exports stay in the local blob folder.</summary>
     private const string FilesBaseUrlKey = "Files:BaseUrl";
 
-    /// <summary>Registers the asset store: WoD Files over HTTP when <see cref="FilesBaseUrlKey"/> is set, by tokens of
-    /// Marketing's own Identity client (a person's exchanged within their session, Marketing's own otherwise), else the
-    /// local blob folder. Both read at resolve time, so a test host's settings decide. The boot backfill runs after the
-    /// startup migration, and waits while the earlier release's SQLite store awaits import-sqlite.</summary>
+    /// <summary>Registers the asset store: WoD Files when <see cref="FilesBaseUrlKey"/> is set, else local.</summary>
     private static WebApplicationBuilder AddAssetStorage(this WebApplicationBuilder builder)
     {
         builder.Services.AddFilesClient(_ => { });
@@ -226,60 +244,62 @@ public static partial class HostConfiguration
                 ClientSecret = configuration["Identity:Client:ClientSecret"] ?? string.Empty,
             };
         });
+        builder.Services.AddScoped<IAssetRepository, AssetRepository>();
         builder.Services.AddScoped<LocalAssetService>();
         builder.Services.AddScoped<FilesAssetService>();
         builder.Services.AddScoped<FilesAssetBackfill>();
         builder.Services.AddScoped<IAssetService>(provider => UsesFiles(provider)
             ? provider.GetRequiredService<FilesAssetService>()
             : provider.GetRequiredService<LocalAssetService>());
-        builder.Services.AddHostedService<FilesBackfillHostedService>();
+        builder.Services.AddHostedService<FilesBackfillBackgroundService>();
         return builder;
     }
 
     /// <summary>Tells whether this run stores assets and draft exports in WoD Files.</summary>
-    internal static bool UsesFiles(IServiceProvider provider) =>
+    private static bool UsesFiles(IServiceProvider provider) =>
         provider.GetRequiredService<IConfiguration>()[FilesBaseUrlKey] is { Length: > 0 };
 
     /// <summary>Registers card-rendering settings, the browser adapter and rendering services.</summary>
     private static WebApplicationBuilder AddCards(this WebApplicationBuilder builder)
     {
-        builder.Services.AddSingleton(new CardRendererSettings(builder.Configuration["Cards:ExecutablePath"]));
+        builder.Services.AddSingleton(provider => new CardRendererSettings(
+            provider.GetRequiredService<IConfiguration>()["Cards:ExecutablePath"]));
         builder.Services.AddSingleton<IDocumentRenderingBroker, PlaywrightDocumentRenderingBroker>();
         builder.Services.AddSingleton<ICardRenderingService, HtmlCardRenderingService>();
+        builder.Services.AddScoped<ICardService, CardService>();
         return builder;
     }
 
     /// <summary>Registers marketing records, orchestration, seed import and generation work.</summary>
     private static WebApplicationBuilder AddMarketing(this WebApplicationBuilder builder)
     {
+        builder.Services.AddScoped<IWriteOperationRepository, WriteOperationRepository>();
         builder.Services.AddScoped<IMarketingRepository, MarketingRepository>();
+        builder.Services.AddScoped<IProductRepository, ProductRepository>();
+        builder.Services.AddScoped<IPostRepository, PostRepository>();
+        builder.Services.AddScoped<IGenerationJobRepository, GenerationJobRepository>();
         builder.Services.AddScoped<MarketingService>();
-        builder.Services.AddHostedService<SeedImportHostedService>();
-        // A job someone asked for stops when they lose access; signing out leaves it running. Signals reach it through
-        // the BFF's route.
+        builder.Services.AddHostedService<SeedImportBackgroundService>();
+        builder.Services.AddHostedService<EarlierRowsBackgroundService>();
+        // A job stops when the person who asked for it loses access; signing out leaves it running.
         builder.Services.AddPersonOperations();
-        builder.Services.AddHostedService<GenerationWorker>();
+        builder.Services.AddHostedService<GenerationBackgroundService>();
         return builder;
     }
 
     /// <summary>Registers public inquiries, product verification and their request budget.</summary>
     private static WebApplicationBuilder AddInquiries(this WebApplicationBuilder builder)
     {
+        // Holds the catalogue's product list, so a visitor's enquiry rarely waits for it.
+        builder.Services.AddMemoryCache();
         builder.Services.AddScoped<IInquiryRepository, InquiryRepository>();
-        builder.Services.AddScoped<InquiryService>();
+        builder.Services.AddScoped<IInquiryService, InquiryService>();
         builder.Services.AddHttpClient<IPublishedProductVerifier, PublishedProductVerifier>(
             client => client.Timeout = TimeSpan.FromSeconds(5));
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
-            options.AddPolicy("public-inquiries", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "local",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 8,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }));
+            options.AddPolicy(InquiryRateLimitPolicy.Name, new InquiryRateLimitPolicy());
         });
         return builder;
     }
@@ -301,14 +321,14 @@ public static partial class HostConfiguration
         builder.Services.AddScoped<PublicationService>();
         builder.Services.AddScoped<MetricObservationService>();
         builder.Services.AddScoped<ReceiptReconciliationService>();
-        builder.Services.AddHostedService<PublicationWorker>();
+        builder.Services.AddHostedService<PublicationBackgroundService>();
         return builder;
     }
 
-    /// <summary>Registers automation orchestration, catalogue and story clients, and the unattended pass every
-    /// <c>Marketing:AutomationInterval</c>.</summary>
+    /// <summary>Registers automation, the catalogue and story clients, and the periodic unattended pass.</summary>
     private static WebApplicationBuilder AddAutomation(this WebApplicationBuilder builder)
     {
+        builder.Services.AddScoped<IAutomationRepository, AutomationRepository>();
         builder.Services.AddScoped<AutomationService>();
         builder.Services.AddScoped<AutomationRunner>();
         builder.Services.AddHttpClient<CatalogueSyncService>(client => client.Timeout = TimeSpan.FromSeconds(60));
@@ -329,7 +349,10 @@ public static partial class HostConfiguration
     {
         builder.Services.AddScoped<ISourceAnalysisRepository, SourceAnalysisRepository>();
         builder.Services.AddScoped<ISourceAnalysisService, SourceAnalysisService>();
+        builder.Services.AddHostedService<SourceAnalysisRecoveryBackgroundService>();
         builder.Services.AddScoped<IExternalMarketingService, ExternalMarketingService>();
+        builder.Services.AddScoped<ITextAssistanceService, TextAssistanceService>();
+        builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
         return builder;
     }
 
@@ -337,7 +360,7 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddOpenAi(this WebApplicationBuilder builder)
     {
         builder.Services.AddValidatedSettings<OpenAiProviderOptions>(
-            builder.Configuration, "Providers:OpenAi", _ => { });
+            builder.Configuration, "Providers:OpenAi", rules => rules.ValidateProvider());
         builder.AddProvider<OpenAiImageGenerationBroker>();
         builder.AddProvider<OpenAiContentAssistanceBroker>();
         builder.Services.AddTransient<IImageGenerationBroker>(
@@ -351,7 +374,7 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddGemini(this WebApplicationBuilder builder)
     {
         builder.Services.AddValidatedSettings<GeminiProviderOptions>(
-            builder.Configuration, "Providers:Gemini", _ => { });
+            builder.Configuration, "Providers:Gemini", rules => rules.ValidateProvider());
         builder.AddProvider<GeminiImageGenerationBroker>();
         builder.Services.AddTransient<IImageGenerationBroker>(
             provider => provider.GetRequiredService<GeminiImageGenerationBroker>());
@@ -362,7 +385,7 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddTelegram(this WebApplicationBuilder builder)
     {
         builder.Services.AddValidatedSettings<TelegramProviderOptions>(
-            builder.Configuration, "Providers:Telegram", _ => { });
+            builder.Configuration, "Providers:Telegram", rules => rules.ValidateProvider());
         builder.AddProvider<TelegramAccountVerificationBroker>();
         builder.AddProvider<TelegramSocialPublishingBroker>();
         builder.Services.AddSingleton<IReceiptReconciliationBroker, TelegramReceiptReconciliationBroker>();
@@ -377,7 +400,7 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddX(this WebApplicationBuilder builder)
     {
         builder.Services.AddValidatedSettings<XProviderOptions>(
-            builder.Configuration, "Providers:X", _ => { });
+            builder.Configuration, "Providers:X", rules => rules.ValidateProvider());
         builder.AddProvider<XAccountVerificationBroker>();
         builder.AddProvider<XSocialMetricsBroker>();
         builder.AddProvider<XReceiptReconciliationBroker>();
@@ -397,7 +420,7 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddInstagram(this WebApplicationBuilder builder)
     {
         builder.Services.AddValidatedSettings<InstagramProviderOptions>(
-            builder.Configuration, "Providers:Instagram", _ => { });
+            builder.Configuration, "Providers:Instagram", rules => rules.ValidateProvider());
         builder.AddProvider<InstagramSocialPublishingBroker>();
         builder.Services.AddTransient<ISocialPublishingBroker>(
             provider => provider.GetRequiredService<InstagramSocialPublishingBroker>());
@@ -408,25 +431,23 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddWhatsApp(this WebApplicationBuilder builder)
     {
         builder.Services.AddValidatedSettings<WhatsAppProviderOptions>(
-            builder.Configuration, "Providers:WhatsApp", _ => { });
+            builder.Configuration, "Providers:WhatsApp", rules => rules.ValidateProvider());
         builder.AddProvider<WhatsAppSocialPublishingBroker>();
         builder.Services.AddTransient<ISocialPublishingBroker>(
             provider => provider.GetRequiredService<WhatsAppSocialPublishingBroker>());
         return builder;
     }
 
-    /// <summary>Registers a provider HTTP transport with its existing request budget and redirect policy.</summary>
+    /// <summary>Registers a provider client that follows no redirect and leaves no address in logs or spans.</summary>
     private static WebApplicationBuilder AddProvider<T>(this WebApplicationBuilder builder) where T : class
     {
-        builder.Services.AddHttpClient<T>(client => client.Timeout = TimeSpan.FromMinutes(5))
+        builder.Services.AddHttpClient<T>(client => client.Timeout = ProviderTimeout)
             .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(ProviderHttpHandlerFactory.Create);
         return builder;
     }
 
-    /// <summary>Registers the mediator over the handler-bearing Infrastructure assembly; its exception interceptor
-    /// turns
-    /// a failure a handler throws into the request's <c>AppResult</c> failure.</summary>
+    /// <summary>Registers the mediator; its interceptor turns a thrown failure into the request's failure.</summary>
     private static WebApplicationBuilder AddMediator(this WebApplicationBuilder builder)
     {
         var handlers = typeof(InfrastructureAssembly).Assembly;
@@ -438,8 +459,7 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Registers the public runtime settings the SPA reads at startup: the Ocharo app and site
-    /// addresses.</summary>
+    /// <summary>Registers the public runtime settings the SPA reads at startup.</summary>
     private static WebApplicationBuilder AddRuntimeConfig(this WebApplicationBuilder builder)
     {
         // Every address is optional, and a malformed one is left out rather than failing the host over a menu link.
@@ -460,8 +480,7 @@ public static partial class HostConfiguration
                 string.Join(", ", rejected));
     }
 
-    /// <summary>Registers HTTP problem details and controllers on the SDK wire contract, with Marketing's statuses and
-    /// titles and the exceptions it answers as client errors.</summary>
+    /// <summary>Registers problem details and controllers on the SDK wire contract, with Marketing's titles.</summary>
     private static WebApplicationBuilder AddControllers(this WebApplicationBuilder builder)
     {
         builder.Services.AddHttpProblemDetails();
@@ -472,8 +491,7 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Configures Marketing's request boundary: the response headers and the same-origin write check, ahead of
-    /// sign-in.</summary>
+    /// <summary>Configures the request boundary: the response headers and the same-origin write check.</summary>
     private static IApplicationBuilder UseMarketingBoundary(this IApplicationBuilder app)
     {
         app.UseMiddleware<MarketingHttpBoundaryMiddleware>();
@@ -487,9 +505,11 @@ public static partial class HostConfiguration
         {
             var version = typeof(HostConfiguration).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
                 ?.InformationalVersion ?? "dev";
-            var result = await sender.SendAsync(new GetSystemStatusQuery(version), cancellationToken);
+            var result = await sender.SendAsync(new SystemStatusGetQuery(version), cancellationToken);
 
-            return result.Match<IResult>(success => Results.Ok(success.Data), failure => throw failure.Error.ToException());
+            return result.Match<IResult>(
+                success => Results.Ok(success.Data),
+                failure => throw failure.Error.ToException());
         });
         return app;
     }

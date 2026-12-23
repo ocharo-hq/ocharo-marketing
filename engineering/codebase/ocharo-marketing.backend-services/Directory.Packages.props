@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- .NET 10 extensions. Floors satisfy the kit's transitive minimums (no downgrades). PostgreSQL, EF Core and
+    <!-- .NET 11 extensions. Floors satisfy the kit's transitive minimums (no downgrades). PostgreSQL, EF Core and
          snake_case naming arrive through the kit. -->
     <!-- Reads an earlier release's SQLite store once, for the import-sqlite verb. -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
@@ -35,6 +35,8 @@
     <PackageVersion Include="AwesomeAssertions" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.1.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <!-- Signs the service tokens the enquiry relay's tests send, with no Identity running. -->
+    <PackageVersion Include="WoD.Sdk.Beta.Be.Identity.Testing" Version="11.0.12-beta" />
     <PackageVersion Include="WoD.Sdk.Beta.Be.Testing" Version="11.0.23-beta" />
     <PackageVersion Include="WoD.Sdk.Beta.Be.Testing.Data" Version="11.0.23-beta" />
     <PackageVersion Include="xunit" Version="2.9.2" />

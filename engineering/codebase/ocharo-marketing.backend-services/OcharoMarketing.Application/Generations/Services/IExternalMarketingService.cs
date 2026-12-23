@@ -1,13 +1,14 @@
 using OcharoMarketing.Application.Deliveries.Models;
-using OcharoMarketing.Application.Generations.Models;
 
 namespace OcharoMarketing.Application.Generations.Services;
 
-/// <summary>Defines optional external preparation without coupling product workflows to provider DTOs.</summary>
+/// <summary>Defines the server's configured provider connections, without their credentials.</summary>
 public interface IExternalMarketingService
 {
+    /// <summary>Gets every provider connection and its setup state.</summary>
     IReadOnlyList<ConnectionModel> GetConnections();
+
+    /// <summary>Tells whether an image or text provider is enabled and has its key.</summary>
+    /// <param name="provider">The provider's key.</param>
     bool CanGenerate(string provider);
-    Task<object> AssistAsync(string prompt, string operation, string locale, CancellationToken cancellationToken);
-    Task ExecuteGenerationAsync(JobClaim claim, CancellationToken cancellationToken);
 }

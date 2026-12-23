@@ -2,19 +2,19 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using OcharoMarketing.Infrastructure.Core;
 using OcharoMarketing.Infrastructure.Deliveries.Services;
+using OcharoMarketing.Infrastructure.Deliveries.Settings;
 using OcharoMarketing.Infrastructure.Providers;
 
 namespace OcharoMarketing.Tests.Integration;
 
-/// <summary>Builds a <see cref="DeliveryPolicy"/> whose live switches read a test configuration on every call, as the
-/// host's option monitors do once a settings change reloads.</summary>
+/// <summary>Builds a <see cref="DeliveryPolicy"/> whose switches read a test configuration on every call.</summary>
 internal static class TestDeliveryPolicy
 {
-    /// <summary>A policy reading <paramref name="configuration"/> live, with the identities the brokers
-    /// loaded.</summary>
+    /// <summary>Builds a policy that reads the configuration live, with the brokers' identities.</summary>
     public static DeliveryPolicy Create(
         IConfiguration configuration, TelegramProviderOptions telegram, XProviderOptions x) =>
         new(Live<MarketingOptions>(configuration, MarketingOptions.SectionName),
+            Live<PublicationSettings>(configuration, PublicationSettings.SectionName),
             Live<TelegramProviderOptions>(configuration, "Providers:Telegram"),
             Live<XProviderOptions>(configuration, "Providers:X"),
             telegram,

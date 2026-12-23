@@ -1,21 +1,28 @@
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using AwesomeAssertions;
 using OcharoMarketing.Application.Assets.Models;
 using OcharoMarketing.Application.Assets.Services;
 using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Generations.Models;
 using OcharoMarketing.Application.Generations.Services;
 using OcharoMarketing.Application.Posts.Models;
-using OcharoMarketing.Infrastructure.Deliveries.Services;
-using OcharoMarketing.Persistence.Core.Repositories;
-using OcharoMarketing.Persistence.Deliveries.Repositories;
-using OcharoMarketing.Tests.Support;
-using WoD.Sdk.Beta.Be.Foundation.Errors;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Core.Enums;
+using OcharoMarketing.Domain.Core.Extensions;
+using OcharoMarketing.Domain.Deliveries.Enums;
+using OcharoMarketing.Domain.Posts.Enums;
+using OcharoMarketing.Infrastructure.Deliveries.Services;
+using OcharoMarketing.Infrastructure.Deliveries.Settings;
 using OcharoMarketing.Infrastructure.Providers;
 using OcharoMarketing.Persistence;
+using OcharoMarketing.Persistence.Deliveries.Repositories;
+using OcharoMarketing.Persistence.Posts.Repositories;
+using OcharoMarketing.Persistence.Products.Repositories;
+using OcharoMarketing.Tests.Support;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Deliveries;
@@ -59,26 +66,28 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
     public Task DisposeAsync() => database.DisposeAsync();
 
     private DeliveryPolicy Policy => TestDeliveryPolicy.Create(configuration, telegram, x);
+    private static DeliveryRepository Deliveries(OcharoMarketingDbContext db) => new(db, new PostRepository(db));
     private PublicationService Service(OcharoMarketingDbContext db) =>
-        new(new DeliveryRepository(db), new MarketingRepository(db), assets,
-        new FakeExternal(), Policy, [telegramVerifier, xVerifier], [telegramPublisher, xPublisher], clock);
+        new(Deliveries(db), new PostRepository(db), new ProductRepository(db), assets,
+        new FakeExternal(), Policy, new FixedMonitor<PublicationSettings>(new()), [telegramVerifier, xVerifier],
+        [telegramPublisher, xPublisher], clock, NullLogger<PublicationService>.Instance);
 
-    private async Task<ScheduleModel> PlanAsync(OcharoMarketingDbContext db, string provider = "telegram")
+    private async Task<ScheduleModel> PlanAsync(OcharoMarketingDbContext db, ChannelType channel = ChannelType.Telegram)
     {
         var id = Guid.NewGuid().ToString("N");
-        var repository = new MarketingRepository(db);
+        var repository = new PostRepository(db);
         var draft = new DraftModel(
             id,
             "Reviewed vest",
             "nimcha",
             "t02-bone",
-            "en",
+            LocaleType.En,
             "Reviewed product caption",
-            [provider],
+            [channel],
             ["front"],
             1,
             null,
-            "draft",
+            DraftStatus.Draft,
             clock.GetUtcNow(),
             clock.GetUtcNow(),
             new("Vest", "Supporting text", null));
@@ -89,9 +98,9 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
                 Guid.NewGuid().ToString("N"),
                 id,
                 1,
-                provider,
+                channel,
                 clock.GetUtcNow().AddMinutes(1),
-                "planned",
+                ScheduleStatus.Planned,
                 "Manual plan",
                 null,
                 draft.Title),
@@ -100,12 +109,13 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
 
     private async Task<PublicationOperationModel> QueueAsync(OcharoMarketingDbContext db, ScheduleModel plan)
     {
-        var repository = new DeliveryRepository(db);
-        if (await repository.FindConnectionAsync(plan.Channel, default) is null)
-            await Service(db).VerifyAsync(plan.Channel, default);
-        var revision = (await repository.FindConnectionAsync(plan.Channel, default))!.Revision;
+        var repository = Deliveries(db);
+        var connection = plan.Channel.ToText();
+        if (await repository.FindConnectionAsync(connection, default) is null)
+            await Service(db).VerifyAsync(connection, default);
+        var revision = (await repository.FindConnectionAsync(connection, default))!.Revision;
         return await Service(
-            db).QueueAsync(plan.Id, new(1, plan.Channel, revision, Guid.NewGuid().ToString()), default);
+            db).QueueAsync(plan.Id, new(1, connection, revision, Guid.NewGuid().ToString()), default);
     }
 
     [Fact]
@@ -122,7 +132,8 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         configuration["Marketing:EnableLivePublishing"] = "true";
         clock.Advance(TimeSpan.FromMinutes(2));
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
-        ((await new DeliveryRepository(db).FindScheduleAsync(plan.Id, default))!.Status).Should().Be("planned");
+        ((await Deliveries(db).FindScheduleAsync(plan.Id, default))!.Status)
+            .Should().Be(ScheduleStatus.Planned);
         telegramPublisher.Calls.Should().Be(0);
     }
 
@@ -138,8 +149,8 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
             .Awaiting(() => Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, Guid.NewGuid().ToString()), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
-        var draft = (await new MarketingRepository(db).FindDraftAsync(plan.DraftId, default))!;
-        await new MarketingRepository(
+        var draft = (await new PostRepository(db).FindDraftAsync(plan.DraftId, default))!;
+        await new PostRepository(
             db).SaveDraftAsync(
                 draft with
                 {
@@ -150,11 +161,11 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
                 1,
                 default);
         await using var reopened = database.NewContext();
-        var frozen = (await new DeliveryRepository(reopened).FindOperationAsync(plan.Id, default))!;
+        var frozen = (await Deliveries(reopened).FindOperationAsync(plan.Id, default))!;
         frozen.Snapshot.Draft.Caption.Should().Be("Reviewed product caption");
         frozen.Snapshot.Draft.Composition!.Subtitle.Should().Be("Supporting text");
         frozen.Snapshot.Media.Should().ContainSingle().Which.Sha256.Should().Be(assets.Asset.Sha256);
-        (await new DeliveryRepository(reopened).GetOperationsAsync(default)).Should().ContainSingle();
+        (await reopened.PublicationOperations.CountAsync()).Should().Be(1);
     }
 
     [Fact]
@@ -163,7 +174,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await using var db = database.NewContext();
         var plan = await PlanAsync(db);
         await Service(db).VerifyAsync("telegram", default);
-        var repository = new MarketingRepository(db);
+        var repository = new PostRepository(db);
         var draft = (await repository.FindDraftAsync(plan.DraftId, default))!;
         await repository.SaveDraftAsync(draft with { Revision = 2 }, 1, default);
         await repository.ApproveDraftAsync(draft.Id, 2, default);
@@ -179,19 +190,19 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await using var first = database.NewContext();
         var plan = await PlanAsync(first);
         await QueueAsync(first, plan); clock.Advance(TimeSpan.FromMinutes(2));
-        var repository = new DeliveryRepository(first);
+        var repository = Deliveries(first);
         var claim = await repository.ClaimDueAsync(clock.GetUtcNow(), TimeSpan.FromMinutes(1), default);
         claim.Should().NotBeNull();
         await using var second = database.NewContext();
-        (await new DeliveryRepository(second).ClaimDueAsync(clock.GetUtcNow(), TimeSpan.FromMinutes(1), default))
+        (await Deliveries(second).ClaimDueAsync(clock.GetUtcNow(), TimeSpan.FromMinutes(1), default))
             .Should()
             .BeNull();
-        await new DeliveryRepository(second).CancelAsync(plan.Id, clock.GetUtcNow(), default);
+        await Deliveries(second).CancelAsync(plan.Id, plan.ScheduledAt, clock.GetUtcNow(), default);
         await FluentActions
             .Awaiting(() => repository.MarkDispatchAsync(claim!, clock.GetUtcNow(), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
-        ((await repository.FindOperationAsync(plan.Id, default))!.Status).Should().Be("cancelled");
+        ((await repository.FindOperationAsync(plan.Id, default))!.Status).Should().Be(PublicationStatus.Cancelled);
     }
 
     [Fact]
@@ -201,14 +212,15 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         var plan = await PlanAsync(db); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
         telegramPublisher.BeforeReturn = async request => {
             await using var check = database.NewContext();
-            var operation = (await new DeliveryRepository(check).FindOperationAsync(plan.Id, default))!;
+            var operation = (await Deliveries(check).FindOperationAsync(plan.Id, default))!;
             operation.DispatchStartedAt.Should().NotBeNull();
             request.DestinationId.Should().Be("-1001"); request.AccountId.Should().Be("123");
             request.Text.Should().Be("Reviewed product caption");
             request.Media!.Should().ContainSingle().Which.Data.Should().Equal(assets.Bytes);
         };
         (await Service(db).ProcessNextAsync(default)).Should().BeTrue();
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("published");
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Published);
         telegramPublisher.Calls.Should().Be(1);
     }
 
@@ -217,16 +229,16 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
     {
         await using var db = database.NewContext();
         var plan = await PlanAsync(db); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
-        var repository = new DeliveryRepository(db);
+        var repository = Deliveries(db);
         var claim = (await repository.ClaimDueAsync(clock.GetUtcNow(), TimeSpan.FromSeconds(1), default))!;
         await repository.MarkDispatchAsync(claim, clock.GetUtcNow(), default);
         await FluentActions
-            .Awaiting(() => repository.CancelAsync(plan.Id, clock.GetUtcNow(), default))
+            .Awaiting(() => repository.CancelAsync(plan.Id, plan.ScheduledAt, clock.GetUtcNow(), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
         clock.Advance(TimeSpan.FromMinutes(11)); configuration["Marketing:EnableLivePublishing"] = "false";
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
-        ((await repository.FindOperationAsync(plan.Id, default))!.Status).Should().Be("unknown");
+        ((await repository.FindOperationAsync(plan.Id, default))!.Status).Should().Be(PublicationStatus.Unknown);
         configuration["Marketing:EnableLivePublishing"] = "true";
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
         telegramPublisher.Calls.Should().Be(0);
@@ -237,9 +249,11 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
     {
         await using var db = database.NewContext();
         var plan = await PlanAsync(db); await QueueAsync(db, plan);
+        configuration["Marketing:ConnectionRevisions:telegram"] = "2";
         await Service(db).VerifyAsync("telegram", default); clock.Advance(TimeSpan.FromMinutes(2));
-        (await Service(db).ProcessNextAsync(default)).Should().BeTrue();
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("held");
+        (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Held);
         telegramPublisher.Calls.Should().Be(0);
     }
 
@@ -252,7 +266,8 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await Service(db).ProcessNextAsync(default);
         configuration["Marketing:EnableLivePublishing"] = "true"; clock.Advance(TimeSpan.FromMinutes(2));
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("held");
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Held);
         await FluentActions
             .Awaiting(() => Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, Guid.NewGuid().ToString()), default))
             .Should()
@@ -266,7 +281,8 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         var plan = await PlanAsync(db); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
         configuration["Providers:Telegram:Enabled"] = "false";
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("held");
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Held);
         telegramPublisher.Calls.Should().Be(0);
     }
 
@@ -280,11 +296,12 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         var plan = await PlanAsync(db); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
         configuration[key] = value;
         var connection = (await Service(db).ConnectionsAsync(default)).Single(x => x.Id == "telegram");
-        connection.VerificationStatus.Should().Be("stale");
+        connection.VerificationStatus.Should().Be(ConnectionVerificationStatus.Stale);
         connection.ExecutionEnabled.Should().BeFalse();
         connection.CanVerify.Should().BeFalse();
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse();
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("held");
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Held);
         telegramPublisher.Calls.Should().Be(0);
     }
 
@@ -295,7 +312,8 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         var plan = await PlanAsync(db); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
         telegramPublisher.WrongIdentity = true;
         await Service(db).ProcessNextAsync(default);
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("unknown");
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Unknown);
         (await Service(db).ProcessNextAsync(default)).Should().BeFalse(); telegramPublisher.Calls.Should().Be(1);
     }
 
@@ -306,6 +324,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await Service(first).VerifyAsync("telegram", default);
         await using var stale = database.NewContext();
         await stale.DeliveryConnections.SingleAsync(x => x.Id == "telegram");
+        configuration["Marketing:ConnectionRevisions:telegram"] = "2";
         await Service(first).VerifyAsync("telegram", default);
         var exception = (
             await FluentActions
@@ -313,16 +332,18 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
                 .Should()
                 .ThrowExactlyAsync<AppException>()).Which;
         ErrorStatus.Of(exception).Should().Be(409);
-        ((await new DeliveryRepository(first).FindConnectionAsync("telegram", default))!.Revision).Should().Be(2);
+        ((await Deliveries(first).FindConnectionAsync("telegram", default))!.Revision).Should().Be(2);
     }
 
     [Fact]
     public async Task Refresh_ShouldNeedOptInAndKeepObservedZero_WhenReadsFailOrArePartial()
     {
         await using var db = database.NewContext();
-        var plan = await PlanAsync(db, "x"); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
+        var plan = await PlanAsync(db, ChannelType.X);
+        await QueueAsync(db, plan);
+        clock.Advance(TimeSpan.FromMinutes(2));
         await Service(db).ProcessNextAsync(default);
-        var reader = new MetricObservationService(new DeliveryRepository(db), Policy, [metrics], clock);
+        var reader = new MetricObservationService(Deliveries(db), Policy, [metrics], clock);
         configuration["Marketing:EnableMetricReads"] = "false";
         await FluentActions
             .Awaiting(() => reader.RefreshAsync(plan.Id, default))
@@ -361,7 +382,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         cache.History.Should().Contain(item => item.Name == "likes" && item.Value == null);
         cache.History.Should().Contain(item => item.Name == "likes" && item.Value == 0);
         var priorCalls = metrics.Calls;
-        await new DeliveryRepository(db).GetCachedObservationsAsync(default);
+        await Deliveries(db).GetMetricsAsync(plan.Id, default);
         metrics.Calls.Should().Be(priorCalls);
     }
 
@@ -370,15 +391,14 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
     {
         await using var db = database.NewContext();
         await Service(db).VerifyAsync("x", default);
-        var repository = new DeliveryRepository(db);
+        var repository = Deliveries(db);
         await repository.ReserveMetricReadAsync("plan-a", "x", 1, clock.GetUtcNow(), 1, 60, default);
         await using var fresh = database.NewContext();
         var blocked = (
             await FluentActions
                 .Awaiting(
                     () =>
-                        new DeliveryRepository(
-                            fresh).ReserveMetricReadAsync("plan-b", "x", 1, clock.GetUtcNow(), 1, 60, default))
+                        Deliveries(fresh).ReserveMetricReadAsync("plan-b", "x", 1, clock.GetUtcNow(), 1, 60, default))
                 .Should()
                 .ThrowExactlyAsync<AppException>()).Which;
         ErrorStatus.Of(blocked).Should().Be(429);
@@ -396,10 +416,11 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
             .Should()
             .ThrowExactlyAsync<AppException>();
         var connection = (await Service(db).ConnectionsAsync(default)).Single(x => x.Id == "telegram");
-        connection.VerificationStatus.Should().Be("verification-failed");
+        connection.VerificationStatus.Should().Be(ConnectionVerificationStatus.VerificationFailed);
         connection.ExecutionEnabled.Should().BeFalse();
         clock.Advance(TimeSpan.FromMinutes(2)); await Service(db).ProcessNextAsync(default);
-        ((await new DeliveryRepository(db).FindOperationAsync(plan.Id, default))!.Status).Should().Be("held");
+        ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
+            .Should().Be(PublicationStatus.Held);
         telegramPublisher.Calls.Should().Be(0);
     }
 
@@ -407,8 +428,10 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
     public async Task Reconcile_ShouldReconcileAKnownReceiptOnlyThroughAnOptedInOwnedRead()
     {
         await using var db = database.NewContext();
-        var plan = await PlanAsync(db, "x"); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
-        var repository = new DeliveryRepository(db);
+        var plan = await PlanAsync(db, ChannelType.X);
+        await QueueAsync(db, plan);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var repository = Deliveries(db);
         var claim = (await repository.ClaimDueAsync(clock.GetUtcNow(), TimeSpan.FromMinutes(5), default))!;
         await repository.MarkDispatchAsync(claim, clock.GetUtcNow(), default);
         var candidate = new ProviderReceipt(
@@ -418,7 +441,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
             new Dictionary<string, string> { ["post_id"] = "9001", ["account_id"] = "456" });
         await repository.FinishAsync(
             claim,
-            "unknown",
+            PublicationStatus.Unknown,
             "Candidate final receipt",
             candidate,
             clock.GetUtcNow(),
@@ -433,24 +456,28 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         broker.Calls.Should().Be(0);
         configuration["Marketing:EnableMetricReads"] = "true";
         var reconciled = await service.ReconcileAsync(plan.Id, default);
-        reconciled.Status.Should().Be("published"); broker.Calls.Should().Be(1); xPublisher.Calls.Should().Be(0);
+        reconciled.Status.Should().Be(PublicationStatus.Published);
+        broker.Calls.Should().Be(1);
+        xPublisher.Calls.Should().Be(0);
         ((await repository.GetMetricsAsync(plan.Id, default)).LastAttempt).Should().BeNull();
         ((await db.MetricReadAttempts.ToListAsync()).Should().ContainSingle().Which.Purpose)
             .Should()
-            .Be("reconciliation");
+            .Be(MetricReadType.Reconciliation);
     }
 
     [Fact]
     public async Task Reconcile_ShouldOfferNoReconciliationOrRetry_WhenTheFinalReceiptIsMissing()
     {
         await using var db = database.NewContext();
-        var plan = await PlanAsync(db, "x"); await QueueAsync(db, plan); clock.Advance(TimeSpan.FromMinutes(2));
-        var repository = new DeliveryRepository(db);
+        var plan = await PlanAsync(db, ChannelType.X);
+        await QueueAsync(db, plan);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var repository = Deliveries(db);
         var claim = (await repository.ClaimDueAsync(clock.GetUtcNow(), TimeSpan.FromMinutes(5), default))!;
         await repository.MarkDispatchAsync(claim, clock.GetUtcNow(), default);
         await repository.FinishAsync(
             claim,
-            "unknown",
+            PublicationStatus.Unknown,
             "Interrupted",
             new("x", "media_uploaded", "8001"),
             clock.GetUtcNow(),
@@ -574,7 +601,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
                 new("telegram", "Telegram", "social", "configured", [], "", ""),
                 new("x", "X", "social", "configured", [], "", "")];
         public bool CanGenerate(string provider) => false;
-        public Task<object> AssistAsync(string prompt, string operation, string locale, CancellationToken ct) =>
+        public Task<object> AssistAsync(string prompt, string operation, LocaleType locale, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task ExecuteGenerationAsync(JobClaim claim, CancellationToken ct) => throw new NotSupportedException();
     }

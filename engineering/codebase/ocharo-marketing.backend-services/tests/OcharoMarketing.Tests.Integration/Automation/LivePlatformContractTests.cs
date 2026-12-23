@@ -1,23 +1,19 @@
-using Microsoft.Extensions.Options;
 using AwesomeAssertions;
+using Microsoft.Extensions.Options;
 using OcharoMarketing.Application.Automation.Models;
 using OcharoMarketing.Application.Core.Models;
 using OcharoMarketing.Application.Products.Models;
+using OcharoMarketing.Domain.Core.Enums;
 using OcharoMarketing.Infrastructure.Assets.Services;
-using OcharoMarketing.Infrastructure.Automation;
+using OcharoMarketing.Infrastructure.Automation.Services;
 using OcharoMarketing.Infrastructure.Core;
-using OcharoMarketing.Infrastructure.Posts.Services;
-using OcharoMarketing.Persistence.Core.Repositories;
 using OcharoMarketing.Tests.Support;
 using WoD.Sdk.Beta.Be.Storage.FileSystem;
 using Xunit;
 
 namespace OcharoMarketing.Tests.Integration.Automation;
 
-/// <summary>
-/// Opt-in contract checks against running sibling platforms (set OCHARO_CATALOGUE_URL / OCHARO_BLOG_URL).
-/// They read the real feeds into a throwaway database; without the variables they return immediately.
-/// </summary>
+/// <summary>Checks the real feeds of running sibling platforms; does nothing unless their addresses are set.</summary>
 public sealed class LivePlatformContractTests : IAsyncLifetime
 {
     private readonly MarketingDatabase database = new();
@@ -40,21 +36,23 @@ public sealed class LivePlatformContractTests : IAsyncLifetime
         var url = Environment.GetEnvironmentVariable("OCHARO_CATALOGUE_URL");
         if (string.IsNullOrWhiteSpace(url)) return;
         await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
-        await repository.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null), [], default);
+        var stores = new Stores(db);
+        await stores.Workspace.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null), [], default);
         var assets = new LocalAssetService(
-            repository,
+            stores.Assets,
+            stores.Posts,
             new LocalFileBlobRepository(blobRoot),
             Options.Create(new MarketingOptions()));
         var sync = new CatalogueSyncService(
-            repository,
+            stores.Products,
+            stores.Assets,
             assets,
             new HttpClient(),
             Options.Create(new MarketingOptions { CatalogueBaseUrl = url }));
 
         var report = await sync.SyncAsync(default);
         var again = await sync.SyncAsync(default);
-        var products = await repository.GetProductsAsync(default);
+        var products = await stores.Products.GetProductsAsync(default);
 
         (report.Created >= 25)
             .Should()
@@ -73,16 +71,17 @@ public sealed class LivePlatformContractTests : IAsyncLifetime
         var url = Environment.GetEnvironmentVariable("OCHARO_BLOG_URL");
         if (string.IsNullOrWhiteSpace(url)) return;
         await using var db = database.NewContext();
-        var repository = new MarketingRepository(db);
+        var stores = new Stores(db);
         var assets = new LocalAssetService(
-            repository,
+            stores.Assets,
+            stores.Posts,
             new LocalFileBlobRepository(blobRoot),
             Options.Create(new MarketingOptions()));
         await assets.SaveAsync(
             Convert.FromBase64String(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII="),
             "front.png", "Live contract fixture", "front", default, "front");
-        await repository.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null),
+        await stores.Workspace.SeedAsync(new BrandModel("OCHARO", "Asia/Tashkent", null),
             [
                 new ProductModel(
                     "nimcha",
@@ -100,16 +99,17 @@ public sealed class LivePlatformContractTests : IAsyncLifetime
                     [])],
             default);
         var cards = new Presets();
-        var marketing = new MarketingService(repository, assets, cards, TimeProvider.System);
+        var marketing = stores.Marketing(assets, cards);
         var blog = new BlogStoryService(
-            repository,
+            stores.Automation,
+            stores.Products,
             marketing,
             new HttpClient(),
             Options.Create(new MarketingOptions { BlogBaseUrl = url }));
 
         var stories = await blog.ListAsync(default);
         var draft = await blog.DraftAsync(
-            new StoryDraftInput(stories[0].Link, "nimcha", ["telegram"], "uz", "t02-bone"),
+            new StoryDraftInput(stories[0].Link, "nimcha", [ChannelType.Telegram], LocaleType.Uz, "t02-bone"),
             default);
 
         (stories.Length >= 30).Should().BeTrue($"stories {stories.Length}");

@@ -1,3 +1,4 @@
+using OcharoMarketing.Application.Inquiries.Models;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 

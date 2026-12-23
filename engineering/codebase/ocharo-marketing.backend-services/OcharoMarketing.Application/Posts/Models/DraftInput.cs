@@ -1,15 +1,21 @@
+using System.Text.Json.Serialization;
 using OcharoMarketing.Application.Cards.Models;
+using OcharoMarketing.Domain.Core.Enums;
 
 namespace OcharoMarketing.Application.Posts.Models;
 
-/// <summary>Represents Draft data for the local marketing workflow.</summary>
+/// <summary>Carries the fields a member writes on a draft.</summary>
 public sealed record DraftInput(
     string Title,
     string ProductId,
     string PresetId,
-    string Locale,
+    [property: JsonRequired] LocaleType Locale,
     string Caption,
-    string[] Channels,
+    ChannelType[] Channels,
     string[]? MediaIds = null,
     int? ExpectedRevision = null,
-    CardRecipeModel? Composition = null);
+    CardRecipeModel? Composition = null)
+{
+    /// <summary>Gets the id the client gave a new draft; a revision needs none.</summary>
+    public Guid? OperationId { get; init; }
+}

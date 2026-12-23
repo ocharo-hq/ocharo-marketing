@@ -20,8 +20,7 @@ public static class OcharoAppsSettingsExtensions
         (nameof(OcharoAppsSettings.Blog), settings => settings.Blog),
     ];
 
-    /// <summary>Returns the configured, plain HTTPS addresses for runtime config; any other value is left
-    /// out.</summary>
+    /// <summary>Returns the configured, plain HTTPS addresses; any other value is left out.</summary>
     public static PublicRuntimeConfig ToRuntimeConfig(this OcharoAppsSettings settings) => new()
     {
         DeskUrl = Public(settings.Desk),
@@ -36,8 +35,7 @@ public static class OcharoAppsSettingsExtensions
         BlogUrl = Public(settings.Blog),
     };
 
-    /// <summary>Names the settings that are configured but not plain HTTPS addresses, so the host can warn about
-    /// them.</summary>
+    /// <summary>Names the settings that are configured but no plain HTTPS address, so the host can warn.</summary>
     public static IReadOnlyList<string> RejectedSettings(this OcharoAppsSettings settings)
     {
         return Addresses
@@ -48,8 +46,7 @@ public static class OcharoAppsSettingsExtensions
             .ToArray();
     }
 
-    /// <summary>Accepts an absolute HTTPS address without credentials, query or fragment that could carry a
-    /// token.</summary>
+    /// <summary>Accepts an absolute HTTPS address without credentials, query or fragment.</summary>
     public static bool IsPublicAddress(string? value)
     {
         return Uri.TryCreate(value, UriKind.Absolute, out var uri)

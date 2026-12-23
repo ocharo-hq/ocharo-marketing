@@ -5,8 +5,7 @@ using OcharoMarketing.Application.Providers;
 namespace OcharoMarketing.Infrastructure.Providers.Brokers;
 
 /// <summary>Integrates Gemini Nano Banana image interactions with supplied references.</summary>
-/// <remarks>Generated scenes require review; transparent output and unverified background execution are
-/// unsupported.</remarks>
+/// <remarks>Generated scenes require review; transparent output and background execution are unsupported.</remarks>
 public sealed class GeminiImageGenerationBroker(
     HttpClient client,
     GeminiProviderOptions options) : IImageGenerationBroker

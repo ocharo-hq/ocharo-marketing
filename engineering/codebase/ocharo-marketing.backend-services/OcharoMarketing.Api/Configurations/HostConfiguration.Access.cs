@@ -1,32 +1,31 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using OcharoMarketing.Api.Access;
+using OcharoMarketing.Api.Inquiries.RateLimits;
 using OcharoMarketing.Persistence;
 using OcharoMarketing.Persistence.Access;
 using WoD.Sdk.Beta.Be.Caching.Postgres;
 using WoD.Sdk.Beta.Be.Foundation.Options;
 using WoD.Sdk.Beta.Be.Identity.Bff;
+using WoD.Sdk.Beta.Be.Identity.Jwt;
 
 namespace OcharoMarketing.Api.Configurations;
 
 public static partial class HostConfiguration
 {
-    /// <summary>Holds the Data Protection application name every Marketing environment shares unless
-    /// <c>DataProtection:ApplicationName</c> names another; each environment keeps its own key ring in its own
-    /// database.</summary>
+    /// <summary>Holds the Data Protection application name used unless the settings name another.</summary>
     private const string DataProtectionApplication = "ocharo-marketing";
 
-    /// <summary>Registers sign-in through Ocharo's Identity instance (BFF, section <c>Identity:Client</c>), the bound
-    /// organization (<c>Marketing:OrganizationId</c>, required at boot and by <c>config check</c>), the sessions' store
-    /// and the Data Protection key ring that encrypts them.</summary>
-    /// <remarks>The BFF keeps sessions in <c>IDistributedCache</c>: the <c>marketing_cache.distributed_cache</c> table
-    /// of the product database (be sdk set <c>distributed_cache</c>, applied beside Marketing's own). The key ring
-    /// lives in
-    /// <c>marketing.data_protection_keys</c> under a fixed application name, so a restart or deploy keeps a member
-    /// signed in.</remarks>
+    /// <summary>Registers sign-in through Identity, the bound organization, the sessions and the key ring.</summary>
+    /// <remarks>The sessions and the key ring live in the database, so a restart keeps a member signed in.</remarks>
     private static WebApplicationBuilder AddAccess(this WebApplicationBuilder builder)
     {
+        builder.AddRelayTokens();
         builder.Services.AddIdentityBff();
         builder.Services.AddPostgresDistributedCache(cache => cache.Schema = MarketingSchema.CacheSchema);
         builder.Services.AddOptions<PostgresDistributedCacheOptions>().Configure<IConfiguration>(
@@ -47,9 +46,34 @@ public static partial class HostConfiguration
         return builder;
     }
 
-    /// <summary>Configures the session pipeline: HTTPS for the session routes, the BFF (authentication, the
-    /// <c>X-Csrf-Token</c> check, authorization), then the bound-organization membership and permission
-    /// check.</summary>
+    /// <summary>Registers the check of the enquiry relay's service token, once an audience is configured.</summary>
+    /// <remarks>Reads both addresses while the host is built, ahead of a test's own settings.</remarks>
+    private static WebApplicationBuilder AddRelayTokens(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddValidatedSettings<IdentityResourceSettings>(
+            builder.Configuration, IdentityResourceSettings.SectionName, rules => rules.ValidateSetting(
+                nameof(IdentityResourceSettings.Uri), "url",
+                options => string.IsNullOrWhiteSpace(options.Uri)
+                    || IdentityResourceSettings.HttpsAddress(options.Uri) is not null,
+                "must be an absolute HTTPS address"));
+        if (RelayAudience(builder.Configuration) is not { } audience
+            || IdentityResourceSettings.HttpsAddress(builder.Configuration["Identity:Client:Authority"])
+                is not { } issuer)
+            return builder;
+        builder.Services.AddJwtBearerAuthentication(options =>
+        {
+            options.Audience = audience;
+            options.TrustedIssuers.Add(new TrustedIssuer { Issuer = issuer });
+        });
+        return builder;
+    }
+
+    /// <summary>Reads the audience the relay's token must name; null when Marketing takes no service token.</summary>
+    private static string? RelayAudience(IConfiguration configuration) =>
+        IdentityResourceSettings.HttpsAddress(
+            configuration[$"{IdentityResourceSettings.SectionName}:{nameof(IdentityResourceSettings.Uri)}"]);
+
+    /// <summary>Configures the session pipeline: HTTPS, the BFF, then the membership and permission check.</summary>
     private static IApplicationBuilder UseAccess(this IApplicationBuilder app)
     {
         app.Use(async (context, next) =>
@@ -62,14 +86,22 @@ public static partial class HostConfiguration
             }
             await next(context);
         });
-        // The BFF's antiforgery check answers 400 for any session's unsafe request under /api, and a visitor filling in
-        // the public inquiry form has no token even when also signed in, so public routes skip the BFF. A branch's
-        // middleware does not count for the host, which would then add authentication and authorization at the head of
-        // the pipeline, ahead of the proxy headers: they are set here too.
+        // Set here, as the host would else add both ahead of the proxy headers: a branch's middleware does not count.
         app.UseAuthentication();
         app.UseAuthorization();
+        // Public routes skip the BFF: a visitor's form carries no CSRF token, even when the visitor is also signed in.
         app.UseWhen(context => !MarketingAccess.IsPublic(context.Request), branch => branch.UseIdentityBff());
         app.UseMiddleware<MarketingAccessMiddleware>();
+        // The enquiry limit runs next and asks who sent the enquiry; no other route reads a service token.
+        if (app.ApplicationServices.GetRequiredService<IOptions<AuthenticationOptions>>().Value.SchemeMap
+            .ContainsKey(JwtBearerDefaults.AuthenticationScheme))
+            app.UseWhen(OffersRelayToken, branch => branch.UseMiddleware<InquiryRelayMiddleware>());
         return app;
     }
+
+    /// <summary>Whether a request offers a bearer token to the enquiry route.</summary>
+    private static bool OffersRelayToken(HttpContext http) =>
+        http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName
+            == InquiryRateLimitPolicy.Name
+        && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
 }

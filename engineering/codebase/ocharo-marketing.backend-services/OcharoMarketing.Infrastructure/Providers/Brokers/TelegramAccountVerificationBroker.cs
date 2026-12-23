@@ -104,7 +104,7 @@ public sealed class TelegramAccountVerificationBroker(
 
         return new(BrokerOutcome.Succeeded, Provider, "verified", "Bot and channel posting permission verified.",
             new(accountId, chatId, ProviderReadEvidence.DisplayName(ProviderHttpTransport.Text(chat, "title"), chatId),
-                ["text", "photo"], clock.GetUtcNow()));
+                ["text", "photo"], clock.GetUtcNow(), ProviderHttpTransport.Text(chat, "username")));
     }
 
     private ProviderVerificationResult Result(BrokerOutcome outcome, string code, string message)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace OcharoMarketing.Application.Core;
 
@@ -6,7 +7,10 @@ namespace OcharoMarketing.Application.Core;
 public static class MarketingJson
 {
     /// <summary>Gets the shared document serializer options.</summary>
-    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web);
+    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
+    };
 
     /// <summary>Serializes the supplied marketing document.</summary>
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);

@@ -11,10 +11,7 @@ using WoD.Sdk.Beta.Be.Files.Urls;
 
 namespace OcharoMarketing.Tests.E2E;
 
-/// <summary>An in-memory Files tenant, copied from Catalogue's tests: uploads keep their bytes, idempotency key and
-/// app;
-/// references attach; links name the file, the asked width and disposition; reads serve the kept bytes. An
-/// <see cref="Outage"/> fails every call, as an unreachable Files does.</summary>
+/// <summary>Stands in for a Files tenant in memory; an <see cref="Outage"/> fails every call.</summary>
 public sealed class TestFiles : IFileUploadsBroker, IFileStoreBroker, IFileReferencesBroker, IFileUrlsBroker
 {
     /// <summary>Holds the Files root the tests configure.</summary>

@@ -1,15 +1,7 @@
-using OcharoMarketing.Api.Access;
-
 namespace OcharoMarketing.Api.Core;
 
-/// <summary>
-/// Sets Marketing's response headers and refuses cross-origin writes before sign-in runs: every response is
-/// <c>nosniff</c>, the API, preview and media routes are <c>no-store</c>, and a write to any route, the public inquiry
-/// form
-/// included, must come from this host's own origin or the local Vite one. Who may call what is the Identity sign-in's
-/// (<see cref="MarketingAccess"/>).
-/// </summary>
-public sealed class MarketingHttpBoundaryMiddleware(RequestDelegate next)
+/// <summary>Sets Marketing's response headers and refuses cross-origin writes before sign-in runs.</summary>
+public sealed class MarketingHttpBoundaryMiddleware(RequestDelegate next, IHostEnvironment environment)
 {
     private static readonly HashSet<string> TrustedDevelopmentOrigins = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -57,13 +49,13 @@ public sealed class MarketingHttpBoundaryMiddleware(RequestDelegate next)
         });
     }
 
-    private static bool IsAllowedOrigin(string origin, HttpRequest request)
+    private bool IsAllowedOrigin(string origin, HttpRequest request)
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
             || uri.UserInfo.Length > 0 || uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0)
             return false;
         var authority = uri.GetLeftPart(UriPartial.Authority);
         return string.Equals(authority, $"{request.Scheme}://{request.Host.Value}", StringComparison.OrdinalIgnoreCase)
-            || TrustedDevelopmentOrigins.Contains(authority);
+            || environment.IsDevelopment() && TrustedDevelopmentOrigins.Contains(authority);
     }
 }

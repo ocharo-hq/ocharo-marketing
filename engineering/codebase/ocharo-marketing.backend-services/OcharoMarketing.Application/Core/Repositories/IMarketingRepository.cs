@@ -1,55 +1,33 @@
-using OcharoMarketing.Application.Assets.Models;
 using OcharoMarketing.Application.Core.Models;
+using OcharoMarketing.Application.Deliveries.Models;
 using OcharoMarketing.Application.Generations.Models;
-using OcharoMarketing.Application.Posts.Models;
 using OcharoMarketing.Application.Products.Models;
-using OcharoMarketing.Domain.Assets.Entities;
 
 namespace OcharoMarketing.Application.Core.Repositories;
 
-/// <summary>Defines durable product, revision, asset, schedule and work access.</summary>
+/// <summary>Accesses the brand, and the bounded reads the workspace view is made of.</summary>
 public interface IMarketingRepository
 {
     Task<BrandModel> GetBrandAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<ProductModel>> GetProductsAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<AssetModel>> GetAssetsAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<DraftModel>> GetDraftsAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<ScheduleModel>> GetSchedulesAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<GenerationJobModel>> GetJobsAsync(CancellationToken cancellationToken);
-    Task<string?> FindJobPayloadAsync(string id, CancellationToken cancellationToken);
-    Task<ProductModel?> FindProductAsync(string id, CancellationToken cancellationToken);
-    Task<AssetRecord?> FindAssetAsync(string id, CancellationToken cancellationToken);
-    Task<DraftModel?> FindDraftAsync(string id, CancellationToken cancellationToken);
-    Task<DraftModel?> FindRevisionAsync(string id, int revision, CancellationToken cancellationToken);
-    Task<DraftModel> SaveDraftAsync(DraftModel draft, int? expectedRevision, CancellationToken cancellationToken);
-    Task<DraftModel> ApproveDraftAsync(string id, int expectedRevision, CancellationToken cancellationToken);
-    Task<ScheduleModel> ScheduleAsync(ScheduleModel schedule, CancellationToken cancellationToken);
-    Task<ScheduleModel> CancelScheduleAsync(string id, CancellationToken cancellationToken);
-    /// <summary>Saves a new asset: its local blob, or its WoD Files file with an empty blob path.</summary>
-    Task SaveAssetAsync(AssetModel asset, string blobPath, CancellationToken cancellationToken, string? fileId = null);
-    /// <summary>Lists the assets stored before WoD Files, which still have no file id.</summary>
-    Task<IReadOnlyList<AssetRecord>> GetAssetsWithoutFileAsync(CancellationToken cancellationToken);
-    /// <summary>Records the WoD Files file that holds an asset's bytes.</summary>
-    Task SetAssetFileAsync(string id, string fileId, CancellationToken cancellationToken);
-    /// <summary>Finds the WoD Files file of a draft revision's export; null while none was recorded.</summary>
-    Task<ExportFileRecord?> FindExportFileAsync(string draftId, int revision, CancellationToken cancellationToken);
-    /// <summary>Records a draft revision's export file, and returns the one recorded first, which stays that revision's
-    /// export.</summary>
-    Task<ExportFileRecord> SaveExportFileAsync(ExportFileRecord file, CancellationToken cancellationToken);
-    Task EnqueueAsync(
-        GenerationJobModel job,
-        string payloadJson,
-        JobRequester? requestedBy,
-        CancellationToken cancellationToken);
-    Task<JobClaim?> ClaimAsync(DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken);
-    Task CheckpointAsync(JobClaim claim, string checkpointJson, CancellationToken cancellationToken);
-    Task CompleteAsync(JobClaim claim, string[] outputIds, CancellationToken cancellationToken);
-    Task FailAsync(JobClaim claim, string message, bool uncertain, CancellationToken cancellationToken);
+
+    /// <summary>Saves the brand and the shipped products not stored yet; stored ones stay as they are.</summary>
     Task SeedAsync(BrandModel brand, IReadOnlyList<ProductModel> products, CancellationToken cancellationToken);
-    /// <summary>Inserts or replaces a product imported from Ocharo Catalogue; returns true when it was new.</summary>
-    Task<bool> UpsertProductAsync(ProductModel product, CancellationToken cancellationToken);
-    /// <summary>Reads a JSON workspace setting (automation slots, announced stories), or null.</summary>
-    Task<string?> GetSettingAsync(string key, CancellationToken cancellationToken);
-    /// <summary>Writes a JSON workspace setting.</summary>
-    Task SaveSettingAsync(string key, string json, CancellationToken cancellationToken);
+
+    /// <summary>Takes over what an earlier image left behind, its cancelled plans' deliveries included.</summary>
+    /// <returns>How many enquiries it took over.</returns>
+    Task<int> AdoptEarlierRowsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Counts the records of each kind.</summary>
+    Task<WorkspaceTotalsModel> CountAsync(CancellationToken cancellationToken);
+
+    /// <summary>Lists every waiting or running generation job, oldest first.</summary>
+    Task<IReadOnlyList<PendingJobModel>> GetPendingJobsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Lists the newest generation jobs with every waiting or running one, newest first.</summary>
+    Task<IReadOnlyList<GenerationJobModel>> GetLatestJobsAsync(int limit, CancellationToken cancellationToken);
+
+    /// <summary>Lists the publication operations of the named plans, latest due first.</summary>
+    Task<IReadOnlyList<PublicationOperationModel>> GetOperationsAsync(
+        IReadOnlyCollection<string> scheduleIds,
+        CancellationToken cancellationToken);
 }

@@ -1,6 +1,6 @@
 using OcharoMarketing.Application.Automation.Commands;
 using OcharoMarketing.Application.Automation.Models;
-using OcharoMarketing.Infrastructure.Automation;
+using OcharoMarketing.Infrastructure.Automation.Services;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 

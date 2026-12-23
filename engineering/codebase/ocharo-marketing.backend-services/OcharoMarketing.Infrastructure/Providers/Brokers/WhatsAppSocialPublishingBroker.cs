@@ -1,11 +1,12 @@
 using System.Net.Http.Json;
 using OcharoMarketing.Application.Providers;
+using OcharoMarketing.Domain.Core;
+using OcharoMarketing.Domain.Core.Enums;
 
 namespace OcharoMarketing.Infrastructure.Providers.Brokers;
 
 /// <summary>Integrates WhatsApp Business Cloud customer messaging.</summary>
-/// <remarks>Caller-confirmed permission and service windows are required; acceptance does not establish
-/// delivery.</remarks>
+/// <remarks>Needs caller-confirmed permission and service windows; acceptance does not establish delivery.</remarks>
 public sealed class WhatsAppSocialPublishingBroker(
     HttpClient client,
     WhatsAppProviderOptions options) : ISocialPublishingBroker
@@ -70,9 +71,10 @@ public sealed class WhatsAppSocialPublishingBroker(
                     "template_required",
                     "Confirm a current customer-service window or select an approved template.");
             var photo = input.Media?.FirstOrDefault();
+            var limits = ChannelLimits.Of(ChannelType.Whatsapp);
             if (photo is null)
             {
-                if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Length > 4096)
+                if (string.IsNullOrWhiteSpace(input.Text) || !limits.Fits(input.Text, hasPhoto: false))
                     return Result(
                         BrokerOutcome.Rejected,
                         "invalid_text",
@@ -85,7 +87,7 @@ public sealed class WhatsAppSocialPublishingBroker(
                 if (
                     photo.ContentType is not ("image/png" or "image/jpeg")
                         || !ProviderInput.IsPublicHttps(photo.PublicUrl) ||
-                    input.Text.Length > 1024)
+                    !limits.Fits(input.Text, hasPhoto: true))
                     return Result(
                         BrokerOutcome.Unsupported,
                         "public_photo_required",

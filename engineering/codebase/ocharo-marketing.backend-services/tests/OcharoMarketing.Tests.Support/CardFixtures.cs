@@ -1,4 +1,5 @@
 using OcharoMarketing.Application.Cards.Models;
+using OcharoMarketing.Domain.Core.Enums;
 using SkiaSharp;
 
 namespace OcharoMarketing.Tests.Support;
@@ -10,7 +11,7 @@ internal static class CardFixtures
     /// <param name="title">The card's title.</param>
     public static CardCompositionInput Input(string title)
     {
-        return new CardCompositionInput("fixture", "t02-bone", title, "", "uz", Image(true));
+        return new CardCompositionInput("fixture", "t02-bone", title, "", LocaleType.Uz, Image(true));
     }
 
     /// <summary>A small PNG with a garment drawn, or a transparent one.</summary>

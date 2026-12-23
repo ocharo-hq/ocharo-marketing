@@ -7,8 +7,7 @@ using OcharoMarketing.Application.Products.Models;
 
 namespace OcharoMarketing.Application.Core.Models;
 
-/// <summary>Represents the whole marketing workspace the desk loads: records, presets, delivery state and cached
-/// metrics.</summary>
+/// <summary>Represents the workspace the desk loads: records, presets, delivery state and cached metrics.</summary>
 /// <param name="Brand">The brand.</param>
 /// <param name="Products">The products.</param>
 /// <param name="Assets">The stored assets.</param>
@@ -20,6 +19,8 @@ namespace OcharoMarketing.Application.Core.Models;
 /// <param name="PublicationOperations">The publication operations.</param>
 /// <param name="DeliverySettings">The delivery settings.</param>
 /// <param name="Metrics">The cached metrics, with an explained gap for each channel none is cached for.</param>
+/// <param name="Totals">How many records exist; a list shorter than its total was cut to the latest ones.</param>
+/// <param name="Coverage">How far back the cut lists are complete.</param>
 public sealed record WorkspaceModel(
     BrandModel Brand,
     IReadOnlyList<ProductModel> Products,
@@ -31,4 +32,6 @@ public sealed record WorkspaceModel(
     IReadOnlyList<GenerationJobModel> GenerationJobs,
     IReadOnlyList<PublicationOperationModel> PublicationOperations,
     DeliverySettingsModel DeliverySettings,
-    IReadOnlyList<MetricModel> Metrics);
+    IReadOnlyList<MetricModel> Metrics,
+    WorkspaceTotalsModel Totals,
+    WorkspaceCoverageModel Coverage);

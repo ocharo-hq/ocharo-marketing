@@ -1,9 +1,6 @@
 namespace OcharoMarketing.Domain.Assets.Entities;
 
-/// <summary>Stores the WoD Files file holding an approved draft revision's export ZIP: exported there, or moved there
-/// by
-/// the migration and filled at boot. An export made before Files without one reads from the local blob
-/// folder.</summary>
+/// <summary>Stores the WoD Files file with an approved draft revision's export ZIP.</summary>
 public sealed class ExportFileRecord
 {
     /// <summary>Gets or sets the exported draft.</summary>

@@ -1,3 +1,4 @@
+using OcharoMarketing.Domain.Core.Enums;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 
@@ -10,5 +11,5 @@ public sealed record CaptionGetQuery : IQuery<AppResult<string>>
     public required string ProductId { get; init; }
 
     /// <summary>Gets the caption's language.</summary>
-    public required string Locale { get; init; }
+    public required LocaleType Locale { get; init; }
 }

@@ -1,12 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using AwesomeAssertions;
 using Npgsql;
-using OcharoMarketing.Api.Configurations;
-using OcharoMarketing.Infrastructure.Automation;
+using OcharoMarketing.Infrastructure.Assets.BackgroundServices;
+using OcharoMarketing.Infrastructure.Automation.Services;
+using OcharoMarketing.Infrastructure.Core.BackgroundServices;
 using OcharoMarketing.Infrastructure.Import;
 using OcharoMarketing.Persistence.Import;
 using Xunit;
@@ -14,12 +15,7 @@ using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 
 namespace OcharoMarketing.Tests.E2E.Import;
 
-/// <summary>
-/// Until <c>import-sqlite</c> retires the store an earlier release kept, nothing may write into the schema it must find
-/// empty: data routes answer 503 <c>import_pending</c> while health, status, runtime config and the session routes stay
-/// open, and the seed, the Files backfill and the automation pass skip their work. With no store, the seed runs as
-/// before.
-/// </summary>
+/// <summary>Covers the wait for <c>import-sqlite</c>: until it ran, nothing writes into the schema.</summary>
 public sealed class ImportGateTests : IAsyncLifetime
 {
     private readonly string root =
@@ -65,8 +61,8 @@ public sealed class ImportGateTests : IAsyncLifetime
         await using var host = await MarketingHost.CreateAsync(new Dictionary<string, string?>(), root: root);
         var services = host.Factory.Services;
 
-        await ActivatorUtilities.CreateInstance<SeedImportHostedService>(services).StartAsync(default);
-        await ActivatorUtilities.CreateInstance<FilesBackfillHostedService>(services).StartAsync(default);
+        await ActivatorUtilities.CreateInstance<SeedImportBackgroundService>(services).StartAsync(default);
+        await ActivatorUtilities.CreateInstance<FilesBackfillBackgroundService>(services).StartAsync(default);
         using (var scope = services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<AutomationRunner>().RunScheduledAsync(default);
 
@@ -78,7 +74,7 @@ public sealed class ImportGateTests : IAsyncLifetime
     {
         await using var host = await MarketingHost.CreateAsync(new Dictionary<string, string?>(), root: root);
 
-        await ActivatorUtilities.CreateInstance<SeedImportHostedService>(host.Factory.Services).StartAsync(default);
+        await ActivatorUtilities.CreateInstance<SeedImportBackgroundService>(host.Factory.Services).StartAsync(default);
 
         (await RowsAsync(host.ConnectionString) > 0).Should().BeTrue();
     }

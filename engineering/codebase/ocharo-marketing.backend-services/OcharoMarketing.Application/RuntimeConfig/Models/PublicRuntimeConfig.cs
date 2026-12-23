@@ -1,7 +1,6 @@
 namespace OcharoMarketing.Application.RuntimeConfig.Models;
 
-/// <summary>The runtime-config document the Marketing SPA reads: each Ocharo app address under the key the SPA
-/// declares, left out when unset. The keys are the SPA's own names, so they keep their casing on the wire.</summary>
+/// <summary>Holds the public addresses the SPA reads at startup; an unset one is left out.</summary>
 public sealed record PublicRuntimeConfig
 {
 

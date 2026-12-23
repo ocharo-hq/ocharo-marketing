@@ -4,11 +4,7 @@ using WoD.Sdk.Beta.Be.Web.ErrorMapping;
 
 namespace OcharoMarketing.Api.Core.Errors;
 
-/// <summary>
-/// Maps an application error to its HTTP status: an error marked <see cref="MarketingErrors.UnprocessableKey"/> to 422,
-/// <see cref="MarketingErrors.UnavailableKey"/> to 503 and <see cref="MarketingErrors.RefusedKey"/> to 502, every other
-/// error by the be sdk's defaults.
-/// </summary>
+/// <summary>Maps an application error to its HTTP status: Marketing's marked errors to 422, 503 and 502.</summary>
 public sealed class MarketingErrorHttpStatusCodeMapper : IErrorHttpStatusCodeMapper
 {
     private readonly ErrorHttpStatusCodeMapper defaults = new();

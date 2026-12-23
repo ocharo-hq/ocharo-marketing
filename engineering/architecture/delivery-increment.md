@@ -1,8 +1,10 @@
 # Ocharo Marketing: next delivery and metrics increment
 
-*Last updated: 2026-09-27*
+*Last updated: 2026-12-23*
 
-*Proposed 2026-09-27. Design only. Current application saves plans, not live delivery. No credentials, accounts, publication, paid reads or provider execution have been verified.*
+*Proposed 2026-09-27 and built since; kept as the design it was. No credentials, accounts, publication, paid reads or provider execution were verified for it.*
+
+Where it says .NET 10, SQLite, `PublicationWorker` or `GenerationWorker`, the service runs .NET 11 and PostgreSQL, with `PublicationBackgroundService` and `GenerationBackgroundService`.
 
 ## Increment boundary
 

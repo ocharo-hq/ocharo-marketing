@@ -1,3 +1,5 @@
+using OcharoMarketing.Domain.Deliveries.Enums;
+
 namespace OcharoMarketing.Domain.Deliveries.Entities;
 
 /// <summary>Persists delivery evidence independently of provider secrets.</summary>
@@ -9,7 +11,7 @@ public sealed class PublicationOperationRecord
     public string ConnectionId { get; set; } = "";
     public int ConnectionRevision { get; set; }
     public string ConfigurationStamp { get; set; } = "";
-    public string Status { get; set; } = "queued";
+    public PublicationStatus Status { get; set; }
     public long DueAt { get; set; }
     public string? ClaimToken { get; set; }
     public long? LeaseExpiresAt { get; set; }

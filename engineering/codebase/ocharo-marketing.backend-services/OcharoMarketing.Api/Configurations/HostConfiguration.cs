@@ -12,17 +12,14 @@ public static partial class HostConfiguration
     /// <summary>Configures the application builder (services).</summary>
     public static WebApplicationBuilder Configure(this WebApplicationBuilder builder)
     {
-        // Lay the SDK boot floor before any product seam. It reads the settings file a target mounts
-        // (appsettings.Target.json) and, on a local run, this machine's (appsettings.Local.json) before the
-        // registrations below read them. The desk SPA is served from this host. Behind the TLS-terminating ingress,
-        // the same-origin write check and the BFF need the forwarded scheme: loopback and Deployment:TrustedProxies
-        // are trusted.
+        // First, as it loads the target's and the local settings file, which the registrations below read.
         builder.AddApiDefaults(options =>
         {
             options.ServiceName = "ocharo-marketing";
             options.EnableOtlpExporters = false;
             options.EnableHttpsRedirection = !builder.Environment.IsDevelopment();
             options.SpaHosting = _ => { };
+            // Behind the TLS ingress, the same-origin write check and the BFF need the forwarded scheme.
             options.TrustProxiesFrom(builder.Configuration.GetSection("Deployment"));
         });
 
@@ -57,18 +54,14 @@ public static partial class HostConfiguration
     public static async Task<WebApplication> ConfigureAsync(this WebApplication app)
     {
         app.WarnAboutRejectedRuntimeConfig();
-        // A local run applies the `marketing` and `distributed_cache` sets; a deployed boot only checks their levels,
-        // which the deploy's migrate step (dotnet OcharoMarketing.Api.dll migrate) brought current.
+        // A local run applies the migration sets; a deployed boot only checks the levels the migrate step brought.
         await app.Services.MigrateBespokeOnStartupAsync(app.Lifetime.ApplicationStopping);
         app.WarnAboutPendingImport();
 
         // Outermost: every error status, MVC error result and thrown exception leaves as a ProblemDetails document.
         app.UseHttpProblemDetails();
 
-        // SDK pipeline: forwarded headers, secure headers, compression and the desk SPA before routing; Marketing's
-        // boundary, the pending-import gate and sign-in after routing; then the rate limiter (the public inquiry
-        // budget), /health with its database check and the SPA fallback, which answers an unmatched /api/* with a
-        // JSON 404.
+        // Marketing's own steps run after routing and before the rate limiter, which counts the public enquiries.
         app.UseApiDefaults(pipeline => pipeline.UseMarketingBoundary().UseImportGate().UseAccess());
 
         app.MapControllers();
@@ -77,9 +70,7 @@ public static partial class HostConfiguration
         return app;
     }
 
-    /// <summary>Adds Marketing's own verb beside the be sdk's <c>migrate</c> and <c>config check</c>:
-    /// <c>import-sqlite [--dry-run]</c>, which copies an earlier release's SQLite store once and runs on the built host
-    /// without serving.</summary>
+    /// <summary>Adds the <c>import-sqlite [--dry-run]</c> verb, which copies an earlier SQLite store once.</summary>
     /// <param name="verbs">The service host's verbs.</param>
     public static ServiceVerbs AddMarketingVerbs(this ServiceVerbs verbs)
     {

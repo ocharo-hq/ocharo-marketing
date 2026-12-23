@@ -12,6 +12,7 @@ namespace OcharoMarketing.Api.Posts.Controllers;
 public sealed class CreativeImportsController(ISender sender) : ControllerBase
 {
     [HttpPost]
+    [WritePermission(MarketingAccess.EditPermission)]
     [RequestSizeLimit(7_000_000)]
     public async Task<IActionResult> Import(
         IFormFile manifest,
