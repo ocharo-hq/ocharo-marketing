@@ -15,8 +15,8 @@ Platform owns canonical brand/product facts; this repository owns editorial and 
   "really not good") — the [Ocharo rule](../../CLAUDE.md) in full.
 - Write new interface strings in English only; leave the existing uz and ru tables in place, untouched.
 - Authored content languages (posts, stories, catalogues, campaigns) are content and keep their own settings.
-- Not yet in code: the desk and the editor still start in Uzbek and offer a language choice; switching them to
-  English is later work.
+- In code: the desk and the editor speak English only and offer no language choice
+  ([operator languages](engineering/codebase/ocharo-marketing.frontend-services/docs/operator-languages.md)).
 
 ## Lazy loading
 

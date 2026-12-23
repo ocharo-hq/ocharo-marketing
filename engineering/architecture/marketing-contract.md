@@ -4,7 +4,7 @@
 
 ## Scope
 
-Ocharo Marketing is an independent, temporary venture built for Maftuna. Brand Workspace is moving and is neither an implementation dependency nor an edit target. Use .NET 10, Vue 3, strict TypeScript, Tailwind 4, and local SQLite for the first single-operator pilot. All provider credentials remain server-side configuration. No real publishing or paid generation is exercised during autonomous build.
+Ocharo Marketing is an independent, temporary venture built for Maftuna. Brand Workspace is moving and is neither an implementation dependency nor an edit target. Use .NET 11, Vue 3, strict TypeScript, Tailwind 4, and PostgreSQL for the first single-operator pilot. All provider credentials remain server-side configuration. No real publishing or paid generation is exercised during autonomous build.
 
 ## Lane ownership
 
@@ -151,7 +151,7 @@ Card request: `{ productId, presetId, title, subtitle?, locale, fabricAssetId?, 
 
 Private routes sit behind Ocharo's Identity on every host; `/api/public/*` stays anonymous. Validate origin for mutations on every route. Ports: API HTTPS 8276, HTTP 8277, Vue HTTPS 8358. Use Node 24.11.0 on this host and pnpm 10.33.2.
 
-Provider and card contracts contain neutral data, not canonical business entities. Persist job state in SQLite, with a single host worker and atomic claims/completion. Backend uses published SDK surfaces where available; local namespaces retain extractable boundaries. Never publish packages, create remote repositories, send messages/posts, or invoke paid providers during verification.
+Provider and card contracts contain neutral data, not canonical business entities. Persist job state in PostgreSQL, with a single host worker and atomic claims/completion. Backend uses published SDK surfaces where available; local namespaces retain extractable boundaries. Never publish packages, create remote repositories, send messages/posts, or invoke paid providers during verification.
 
 ## Delivery and observation increment
 
@@ -164,6 +164,7 @@ Manual planning remains separate from external authorization. These additive rou
 | `GET /schedules/{id}/publication` | PublicationOperation or null; local read only |
 | `POST /schedules/{id}/reconcile` | Empty body → PublicationOperation; explicit bounded read of a known owned final X receipt |
 | `GET /schedules/{id}/metrics` | MetricCache; cached observations only |
+| `POST /schedules/{id}/reconcile/confirm` | `{ operationId, outcome: sent/not-sent, post? }` → PublicationOperation; an operator's word on an `unknown` delivery, with `marketing:approve`; `post` is the address or id of a sent one |
 | `POST /schedules/{id}/metrics/refresh` | MetricCache; explicit provider read, independently enabled |
 
 ```ts
@@ -231,13 +232,13 @@ Source-analysis readiness refresh uses a local GET. The analysis POST always rep
 | Method | Path | Contract |
 |---|---|---|
 | POST | `/api/marketing/catalogue/sync` | Reads Ocharo Catalogue `/api/public/catalogue?locale=uz`; upserts products (copy per locale, prices, sizes) and hash-verified images; returns `{ received, created, updated, imagesStored, newProductIds, draftIds, warnings, withdrawnProductIds }`. A product no language lists is marked withdrawn, and so is every one when the feed is empty with `release.isWithdrawn: true`; an empty feed without it counts as an outage. 502 when the catalogue is unreachable. |
-| GET/PUT | `/api/marketing/automation` | `{ slots[{ id, channel: instagram/telegram/x, days: 1–7, time: HH:mm, enabled }], draftNewCatalogueProducts, defaultPresetId, defaultChannels, defaultLocale, captionTemplates{uz,ru,en}, autoSyncHours (0 = off), autoFillDays (0 = off) }`, stored as workspace setting `automation`. |
+| GET/PUT | `/api/marketing/automation` | `{ slots[{ id, channel: instagram/telegram/x, days: 1–7, time: HH:mm, enabled }], draftNewCatalogueProducts, defaultPresetId, defaultChannels, defaultLocale, captionTemplates{uz,ru,en}, autoSyncHours (0 = off), autoFillDays (0 = off), revision }`, the one row of `automation_settings`; a save from an older `revision` returns 409. |
 | GET | `/api/marketing/automation/status` | Last unattended passes `{ lastSyncAt, lastSync, lastFillAt, lastFillPlanned, lastError, lastErrorAt }` (setting `automation-run`). |
 | POST | `/api/marketing/automation/fill` | `{ days }` → plans approved (current-revision) drafts into free slot times per channel through the normal scheduling path; one plan per draft and channel; returns `{ planned[], skipped[] }`. |
 | POST | `/api/marketing/automation/caption` | `{ productId, locale }` → `{ caption }` rendered from the saved template (used by the composer's facts button). `{available}` fills from catalogue stock: in-stock sizes, or "made to order". |
 | POST | `/api/marketing/automation/drafts` | `{ productIds, locale, presetId, channels, template? }` → one draft per product with the rendered caption and hero image. |
 | GET | `/api/marketing/blog/stories` | Ocharo Blog RSS items `{ title, link, excerpt, topic, publishedAt, draftId }`; relative links resolve against `Marketing:BlogBaseUrl`. |
-| POST | `/api/marketing/blog/stories/draft` | `{ link, productId, channels, locale, presetId }` → draft announcing the story; remembered in setting `blog-announced`. |
+| POST | `/api/marketing/blog/stories/draft` | `{ link, productId, channels, locale, presetId }` → draft announcing the story; remembered in `announced_stories`. |
 
 Slots and rules create drafts and plans only. Queueing for external delivery keeps its explicit confirmation, verified destination and frozen snapshot.
 
@@ -252,8 +253,7 @@ These authenticated local routes reuse the Marketing audience boundary. They nev
 | PUT | `/api/marketing/operations/channels/{channel}` | Expected strategy revision plus audience, purpose, formats, pillars, owner, HTTPS profile URL, weekly target and review interval. Stale writes return 409. |
 | POST | `/api/marketing/operations/observations` | Caller-generated GUID, channel/post URL, title, optional matching schedule, publication/observation dates, nullable counters and evidence note. Immutable manual-source snapshot; identical replay returns original, changed replay returns 409. |
 
-Existing SQLite Metadata stores revisioned channel records and append-only manual snapshots; no schema migration
-is required. Atomic repository comparisons protect concurrent writes. Provider receipts and schedules remain unchanged.
+The `metadata` table stores revisioned channel records and append-only manual snapshots. Atomic repository comparisons protect concurrent writes. Provider receipts and schedules remain unchanged.
 The newest 200 observations are exposed with their full stored count; cadence uses the complete history.
 Manual snapshots use channel plus exact post URL identity, never sum cumulative samples, and preserve unknown versus zero.
 Reach-based engagement requires known likes, comments, shares and saves with positive reach.

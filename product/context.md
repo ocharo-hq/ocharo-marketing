@@ -1,6 +1,6 @@
 # Product context
 
-*Last updated: 2026-10-24*
+*Last updated: 2026-12-23*
 
 ## Current state
 
@@ -25,11 +25,13 @@ Binding decisions carried from the retired build handoff; evidence lives in [ope
 
 - Manual scheduling never authorizes external publication.
 - Telegram and X publish only to a verified server-owned destination, with execution enabled, the current approved
-  revision and a separate queue confirmation; the frozen operation keeps copy, artwork hashes and identity.
+  revision and a separate queue confirmation of the time the operator saw; the frozen operation keeps copy, artwork
+  hashes and identity.
 - Disabling execution or failing or changing account verification revokes unstarted authorization; re-enabling does not
-  revive it.
+  revive it. Verifying the same account again keeps the queue, and a provider that does not answer changes nothing.
 - An unknown delivery outcome never reposts automatically; missing ids and Telegram unknowns need a manual provider
-  history check.
+  history check, after which a person with approval access records it as sent or not sent.
+- A product the Catalogue drops or withdraws cannot be approved, planned or queued.
 - Instagram stays out of automatic queueing until reviewed JPEG public-hosting delivery exists; WhatsApp needs its own
   consent, template and window workflow.
 - Weekly posting slots plan only and never queue delivery; a standing auto-queue consent is an owner decision.

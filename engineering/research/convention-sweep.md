@@ -1,6 +1,6 @@
 # Convention sweep
 
-*Last updated: 2026-11-09*
+*Last updated: 2026-12-23*
 
 Inventory of where `ocharo-marketing` departs from the WoW2 conventions (`wow-two-ws/conventions/conventions.md` and the files it indexes), found on 2026-11-09. Read-only agents compared the repository with the conventions; recorded exceptions are excluded and listed below. The themed work lives in the [backlog](../planning/backlog.md#convention-sweep).
 
@@ -23,6 +23,9 @@ Scope: `workbench/mfts-projects/ventures/ocharo-hq/ocharo-ws/workbench/ocharo-ma
 `B` = `engineering/codebase/ocharo-marketing.backend-services`, `L` = `engineering/codebase/ocharo-blog.backend-services`,
 `F` = `engineering/codebase/ocharo-marketing.frontend-services`. Size: S < 1 h, M <= 1 day, L > 1 day.
 "known" = already listed in `ocharo-ws/docs/conventions-and-review.md` or the repo's own docs.
+Rows name files as on 2026-11-09. Since then `AutomationWorker` and `ScheduledPublishingWorker` became the periodic jobs
+`marketing-automation` and `scheduled-publishing` (which runs `ScheduledPublisher`), and `GenerationWorker` became
+`GenerationBackgroundService`.
 
 ## Excluded as recorded exceptions (not breaks)
 

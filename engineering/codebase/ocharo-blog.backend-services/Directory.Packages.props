@@ -22,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ASP.NET Core / EF Core (.NET 10). Floors satisfy the kit's transitive minimums (no downgrades). The kit
+    <!-- ASP.NET Core / EF Core (.NET 11). Floors satisfy the kit's transitive minimums (no downgrades). The kit
          brings EF Core and Npgsql; SQLite stays only to read an earlier release's store once (import-sqlite). -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />

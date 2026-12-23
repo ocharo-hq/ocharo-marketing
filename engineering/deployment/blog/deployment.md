@@ -26,16 +26,21 @@ The file is gitignored and excluded from image builds; tests, review scripts and
   },
   "Blog": {
     "OrganizationId": "<Ocharo's organization id in that Identity>",
-    "PlatformBaseUrl": "https://localhost:8264",
+    "CatalogueBaseUrl": "https://localhost:8278",
+    "BrandBaseUrl": "https://localhost:8286",
     "DeskBaseUrl": "https://localhost:8264",
     "SeedAssetRoot": "../../ocharo-marketing.frontend-services/apps/blog/public/assets"
   }
 }
 ```
 
-Startup refuses without the client block, `Identity:Resource:Uri` or `Blog:OrganizationId`, and when `Blog:DeskBaseUrl`,
+Startup refuses without the client block, `Identity:Resource:Uri` or `Blog:OrganizationId`, with a key the settings do
+not name, with a bad `Blog:BrandSlug` or `Blog:MaximumImageBytes` above 20 MiB, and when `Blog:DeskBaseUrl`,
 `Blog:MarketingBaseUrl` or `Blog:CatalogueAdminUrl` is set to anything but an HTTPS address: a token or a visitor's
-contact details travel there.
-Without `Blog:DeskBaseUrl`, background removal reads unavailable. Without `Blog:PlatformBaseUrl`, catalogue and brand
-reads use the retained pilots (`Blog:CatalogueBaseUrl`, `Blog:BrandBaseUrl`); without `Blog:SeedAssetRoot`, a first seed
-of an empty database stores the stories without their cover images. The OpenAPI document maps only on a local run.
+contact details travel there. A release's migration and rollback steps are in
+[the deployment](../deployment.md#release-v0119).
+
+The public pages read the catalogue from `Blog:CatalogueBaseUrl` and the brand kit from `Blog:BrandBaseUrl`;
+`Blog:PlatformBaseUrl`, when set, reads both from Desk's feed instead. Without `Blog:MarketingBaseUrl`, the enquiry form
+answers 503, and without `Blog:DeskBaseUrl`, background removal reads unavailable. Without `Blog:SeedAssetRoot`, a first
+seed of an empty database stores the stories without their cover images. The OpenAPI document maps only on a local run.

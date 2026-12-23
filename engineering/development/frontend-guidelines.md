@@ -1,6 +1,6 @@
 # ventures.ocharo-marketing — Frontend Development Guidelines
 
-*Last updated: 2026-10-21*
+*Last updated: 2026-12-23*
 
 Defer to `wow-two-ws/conventions/development/frontend/`.
 
@@ -12,36 +12,34 @@ Defer to `wow-two-ws/conventions/development/frontend/`.
 - Shared packages use `packages/*` only when there is shared code; no runtime federation is configured.
 - App source uses `bootstrap`, `presentation`, `application`, `domain`, and `integration` layers.
 - The marketing API returns camelCase domain DTOs and safe ProblemDetails failures; integration helpers validate and preserve the useful error detail.
-- A 401 never becomes an error toast. The first 401 or signed-out status read of a signed-in session publishes the SDK's one neutral `feedbackSessionExpiry` notice through `subscribeIntegrationExpired` (`packages/connect`); the page and its unsaved edits stay, and Reconnect opens Desk sign-in in a new tab returning to the page where the session expired.
+- A 401 never becomes an error toast. The first 401 or signed-out status read of a signed-in session publishes the SDK's one neutral `feedbackSessionExpiry` notice through `subscribeIntegrationExpired` (`packages/connect`); the page and its unsaved edits stay, and Reconnect opens Ocharo sign-in in a new tab returning to the page where the session expired.
 - Contract source: `engineering/architecture/marketing-contract.md`. Provider flags, configured accounts and observed metrics are server-owned.
 
 ## Ocharo frame
 
 Both operator apps wear the suite frame ([architecture](../architecture/architecture.md#ocharo-frame-and-app-links)).
 
-- The frame is `src/bootstrap/AppLayout.vue`, mounted as the layout route; `AppRoot.vue` only composes the colour mode,
-  the locale, the toast host and the router view. Section lists live in `src/domain/shared/{Marketing,Editorial}Sections.ts`
-  and route `handle` metadata (`label`, `section`) feeds the sidebar, the breadcrumb and the document title.
-- Nav labels and place titles are English message keys with Uzbek and Russian entries; the frame, app-menu and account
-  wording lives in `packages/connect/src/FrameUiMessages.ts`, and the SDK `AccountMenu.*` keys in `SdkMessages.ts`
-  use Desk's wording. A word that reads differently elsewhere takes its own `Apps menu:` key with an English entry, as
-  Desk keys it (`Apps menu: Editorial`, `Apps menu: Blog stories`).
-- `packages/connect` holds what both apps share: the apps list and the runtime-config seam (`OcharoApps.ts`,
-  `OcharoAppsConfig.ts`, `RuntimeConfigApi.ts`), the session (`session.ts`, including `integrationAccount` and
-  `signOutIntegration`), app feedback (`Feedback.ts`), the account menu's API version (`ServiceVersion.ts`), the
-  unsaved-work registry (`UnsavedWork.ts`) and the frame base and marks (`OcharoFrame.css`). SDK components are used
-  directly; nothing wraps them for reuse.
-- The account menu names the person with `integrationAccount`'s `name` and `email` (Desk's display name and email,
-  each `null` when Desk sends none); "Signed in through Ocharo Desk" shows only when both are absent. Ocharo account
-  is a `MenuItem href … target="_blank"` link row; `as-child` is for router links.
-- `main.ts` passes `importMetaEnvSource(import.meta.env)` to `loadOcharoApps`, which reads `GET /api/runtime-config` within
-  three seconds and falls back to the `VITE_OCHARO_*_URL` build values, then the local defaults. `VITE_PLATFORM_URL`
-  still sets the connection panel's Desk link.
-- An editor's unsaved-edit guard registers the same state with `trackUnsavedWork`; the account menu holds sign-out
-  while any registered editor is dirty or saving (Marketing also while a workspace write is in flight).
+- The frame is `src/bootstrap/AppLayout.vue`, mounted as the layout route; the shared `AppRoot.vue` (`packages/connect`)
+  composes the colour mode, the English locale, the toast host, the route announcer and the router view. Section lists
+  live in `src/domain/shared/{Marketing,Editorial}Sections.ts`, and route `handle` metadata (`label`, `section`) feeds the
+  sidebar, the breadcrumb and the document title.
+- The interface is English only ([operator languages](../codebase/ocharo-marketing.frontend-services/docs/operator-languages.md)).
+  A new text is a plain English source passed to `t` and needs no table row. A word that reads differently elsewhere takes
+  its own `Apps menu:` key with an English row in `UiMessages.ts`, as Desk keys it (`Apps menu: Editorial`,
+  `Apps menu: Blog stories`).
+- [`packages/connect`](../codebase/ocharo-marketing.frontend-services/packages/connect/connect.md) holds what both apps
+  share: the session, rights, places, the unsaved-work guard, versioned records, failures, start, frame, first paint and
+  wording.
+- The account menu shows the person's name, email or phone, and picture, as far as Identity sends them, and "Signed in to
+  Ocharo" when it sends neither a name nor a contact.
+- `main.ts` passes `importMetaEnvSource(import.meta.env)` to `startOcharoApp`. The app menu takes its addresses from
+  `GET /api/runtime-config`, read within a bounded wait, then the `VITE_OCHARO_*` build values, and localhost only in
+  development.
+- An editor mounts `UnsavedChangesGuard`; the account menu holds sign-out while any registered editor is dirty or saving
+  (Marketing also while a workspace write is in flight).
 - Colour mode: SDK `theme-ocharo` on `<html>`, one `ColorModeProvider` in `AppRoot.vue`, and `theme.js` generated by
-  `vite.config.ts` from the SDK `colorModeScript` (served at `/studio/theme.js` for Editorial). Never add a local palette;
-  use theme tokens so both colour modes stay legible.
+  `tooling/OcharoViteConfig.ts` from the SDK `colorModeScript` (served at `/studio/theme.js` for Editorial). Never add a
+  local palette; use theme tokens so both colour modes stay legible.
 - Glass is `theme-ocharo`'s: `AppShellHeader`, `AppShellSidebar` and the phone bar's `BottomNavMenu` take
   `variant="glass"` (a bare `surface-glass` class loses its fill to the bar's default), menus, popovers and the
   phone sheet `variant="glass-menu"`, other markup `surface-glass`, `surface-glass-side` or `surface-glass-menu` (add `surface-blur` to blur) with

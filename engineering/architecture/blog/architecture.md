@@ -8,7 +8,7 @@ flowchart LR
   API --> DB[(PostgreSQL blog: stories + revisions, topics, settings)]
   API --> Files[(WoD Files, or the local blob folder: images)]
   API --> Blobs[(Local blob folder: WebP copies made here)]
-  Worker[Scheduled publishing worker] --> DB
+  Worker[Scheduled publishing job] --> DB
   API -->|server-rendered| Public[/ /journal/ /topics/ feed.xml sitemap.xml/]
   API -->|site.zip| Static[Any static host]
   CAT[Ocharo Catalogue /api/public/catalogue] -->|pieces| API
@@ -18,7 +18,7 @@ flowchart LR
 |---|---|
 | `OcharoBlog.Api` | Admin API (`/api/blog/*`), public site + preview controllers, Studio SPA fallback (`/studio/{**path:nonfile}`), local-pilot boundary |
 | `OcharoBlog.Application` | `ArticleService` (validation, lifecycle, `PublishDueAsync`, revisions), `TopicService`, `SiteSettingsService`, `SiteRenderer` (encoded HTML, RSS, sitemap, robots), `SiteService` (live pages, preview, export) |
-| `OcharoBlog.Infrastructure` | `MediaStore`, `CatalogueFeed` (60 s cache; an outage answers 503 on catalogue pages, a malformed product is left out and logged), `BrandKit` (60 s cache, degrades to site settings), `ScheduledPublishingWorker`, `BlogSeeder` |
+| `OcharoBlog.Infrastructure` | `MediaStore`, `CatalogueFeed` (60 s cache; an outage answers 503 on catalogue pages, a malformed product is left out and logged), `BrandKit` (60 s cache, degrades to site settings), `ScheduledPublisher` (run by the periodic job `scheduled-publishing`), `BlogSeeder` |
 | `OcharoBlog.Persistence` | EF Core on PostgreSQL schema `blog`, bespoke SQL migrations, revision checks in a transaction, unique slugs, the one-time SQLite import |
 
 ## Brand

@@ -4,7 +4,7 @@
 
 *Proposed 2026-09-27 and built since; kept as the design it was. No credentials, accounts, publication, paid reads or provider execution were verified for it.*
 
-Where it says .NET 10, SQLite, `PublicationWorker` or `GenerationWorker`, the service runs .NET 11 and PostgreSQL, with `PublicationBackgroundService` and `GenerationBackgroundService`.
+Where it says .NET 10, SQLite, `PublicationWorker` or `GenerationWorker`, the service runs .NET 11 and PostgreSQL, with `PublicationBackgroundService` and `GenerationBackgroundService`. The shapes in force are in [the contract](marketing-contract.md): a queue also names `expectedScheduledAt`, the time the operator saw.
 
 ## Increment boundary
 
