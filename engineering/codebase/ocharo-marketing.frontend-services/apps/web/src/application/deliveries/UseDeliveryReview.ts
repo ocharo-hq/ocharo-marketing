@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { FailureExtensions } from '@ocharomarketing/connect/FailureExtensions';
 
 import {
@@ -54,6 +54,8 @@ export function useDeliveryReview(plan: () => ScheduleModel) {
     () => DeliveryExtensions.reviewKey(desk.workspace.value, standing.value, planDraft.value),
     () => blockers.value.length === 0 && breaches.value?.length === 0,
   );
+  // A review torn down with its row shows nothing any more.
+  onScopeDispose(confirmation.dismiss);
 
   /** Asks the API which limits of the plan's channel the reviewed post breaks. */
   async function checkLimits(): Promise<void> {
@@ -106,13 +108,14 @@ export function useDeliveryReview(plan: () => ScheduleModel) {
     const operationId = confirmation.authorizedOperationId();
     if (!operationId || !review.value) return;
     clearOutcome();
-    const result = await desk.queuePublication(plan().id, {
+    const request = {
       expectedDraftRevision: review.value.draft.revision,
       connectionId: review.value.connection.id,
       expectedConnectionRevision: review.value.connection.connectionRevision ?? 0,
       expectedScheduledAt: review.value.dueAt,
       operationId,
-    });
+    };
+    const result = await desk.queuePublication(plan().id, request, () => confirmation.isOpen.value);
     if (result.ok) {
       desk.notice.value = isImmediate.value
         ? 'The reviewed post is queued. It goes out right away.'

@@ -38,6 +38,13 @@ ChatGPT builds these in the pull order of wow-two-ws `system/sessions/events-int
 | Reusable SDK capability vectors | `engineering` | Complete inventory, package verification, consumer adoption ([SDK extraction](../architecture/sdk-extraction.md)). |
 | Merge or keep an independent generalized product | `product` | Decide from observed use and the maintenance boundary. |
 
+## Marketing desk
+
+| Item | Type | Notes |
+|---|---|---|
+| A copied post keeps the original's card images | `fix` | They show the old title until they are rendered again, and a new render is headed "Copy of …" until the post is renamed (`MarketingService.DuplicateAsync`). |
+| The phone's More badge hides its icon | `fix` | From about 100 new enquiries; cap the count at "99+" (`packages/connect/src/PhoneNav.vue`). |
+
 ## Public sites
 
 | Item | Type | Notes |

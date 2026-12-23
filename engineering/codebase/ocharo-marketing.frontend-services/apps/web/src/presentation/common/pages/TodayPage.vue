@@ -8,22 +8,24 @@ import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
 import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 
 import { useMarketingWorkspace } from '../../../application/common';
-import { useUpcomingPlans } from '../../../application/deliveries';
+import { useHeldPlan, useNow, useUpcomingPlans } from '../../../application/deliveries';
 import { PostFilterType } from '../../../application/posts';
 import { AssetPictureExtensions } from '../../../application/products';
 import {
   ChannelTypeLabels,
+  DeliveryExtensions,
   LocaleTypeLabels,
   MarketingExtensions,
   type ChannelType,
+  type DeliveryState,
   type LocaleType,
   type ProductModel,
   type ScheduleModel,
 } from '../../../domain/marketing';
 import PlanQueueAction from '../../delivery/components/PlanQueueAction.vue';
+import DeliveryStateIndicator from '../../delivery/DeliveryStateIndicator.vue';
 import MovePlanModal from '../../posts/components/MovePlanModal.vue';
 import CardPreview from '../CardPreview.vue';
-import StatusIndicator from '../StatusIndicator.vue';
 const { t: ui, formatDate } = useUiLocale();
 
 /** Presents actual preparation work and the next useful post action. */
@@ -89,18 +91,16 @@ const counts = computed(() => {
 const { upcoming, isReading, hasFailed, retry } = useUpcomingPlans(ShownCount);
 /** The plan whose new time is being chosen. */
 const moving = shallowRef<ScheduleModel | null>(null);
-/** The plan whose delivery is being authorized, `null` outside that. */
-const authorizing = shallowRef<ScheduleModel | null>(null);
 /** The plans on screen: the next ones, and the one being authorized wherever a colleague moved it. */
-const plans = computed(() => {
-  const held = authorizing.value;
-  if (!held || upcoming.value.some(({ id }) => id === held.id)) return upcoming.value;
-  return [...upcoming.value, workspace.value?.schedules.find(({ id }) => id === held.id) ?? held];
-});
+const { plans, hold } = useHeldPlan(
+  () => upcoming.value,
+  () => workspace.value?.schedules ?? [],
+);
+const now = useNow();
 
-/** Keeps a plan listed while its authorization is open. */
-function hold(plan: ScheduleModel, isOpen: boolean): void {
-  authorizing.value = isOpen ? plan : null;
+/** Resolves what happened to a plan. */
+function stateOf(plan: ScheduleModel): DeliveryState {
+  return DeliveryExtensions.stateOf(plan, DeliveryExtensions.operationOf(workspace.value, plan.id), now.value);
 }
 
 /** Resolves a plan's post title without fabricating a missing record. */
@@ -280,7 +280,7 @@ function localeLabel(locale: string): string {
             </p>
             <p class="my-2 text-sm font-semibold">{{ titleOf(item) }}</p>
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <StatusIndicator :status="item.status" />
+              <DeliveryStateIndicator :state="stateOf(item)" />
               <RightsButton
                 needs="approve"
                 :approvers-only="ApproversOnly"

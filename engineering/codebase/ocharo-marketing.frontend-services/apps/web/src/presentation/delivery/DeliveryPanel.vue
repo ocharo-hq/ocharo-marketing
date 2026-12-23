@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue';
+import { computed, useTemplateRef, watch } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
 import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
 import { Button } from '@wod-sdk-beta/fe/presentation/actions';
@@ -14,8 +14,9 @@ import { DeliveryExtensions, DeliveryState, PublicationStatus, type ScheduleMode
 import DeliveryAttempts from './components/DeliveryAttempts.vue';
 import DeliveryReviewModal from './components/DeliveryReviewModal.vue';
 import DeliverySettlement from './components/DeliverySettlement.vue';
-import { DeliveryApproversOnly, DeliveryStateDisplays, UnheardDescription } from './DeliveryStateDisplays';
+import { DeliveryApproversOnly } from './DeliveryStateDisplays';
 import DeliveryStateIndicator from './DeliveryStateIndicator.vue';
+import DeliveryStateText from './DeliveryStateText.vue';
 
 /** Defines props for the delivery of one plan. */
 interface DeliveryPanelProps {
@@ -25,17 +26,18 @@ interface DeliveryPanelProps {
 /** Renders what happened to one plan's delivery and what its operator may do next. */
 defineOptions({ name: 'DeliveryPanel' });
 const props = defineProps<DeliveryPanelProps>();
+/** `reviewing` tells whether the authorization is open, so the plan can stay on screen through it. */
+const emit = defineEmits<{ reviewing: [isOpen: boolean] }>();
 const { t: ui, formatDate } = useUiLocale();
 const desk = useMarketingWorkspace();
 const now = useNow();
 const delivery = useDeliveryReview(() => props.plan);
-const { blockers } = delivery;
+const { blockers, confirmation } = delivery;
 const { cancel: cancelPlan } = usePlanActs();
 const { approvalRefusal } = useRights(DeliveryApproversOnly);
 const confirm = useTemplateRef<InstanceType<typeof ConfirmModal>>('confirm');
 const operation = computed(() => DeliveryExtensions.operationOf(desk.workspace.value, props.plan.id));
 const state = computed(() => DeliveryExtensions.stateOf(props.plan, operation.value, now.value));
-const display = computed(() => DeliveryStateDisplays[state.value]);
 /** Whether the last act on this delivery may be done although the desk does not show it. */
 const isUnheard = computed(() => desk.isUnheardPlan(props.plan.id));
 const canReconcile = computed(
@@ -47,6 +49,8 @@ const postUrl = computed(() => {
   const url = operation.value?.receipt?.confirmation?.postUrl;
   return url?.startsWith('https://') ? url : null;
 });
+
+watch(confirmation.isOpen, (isOpen) => emit('reviewing', isOpen));
 
 function time(instant: string): string {
   return formatDate(instant, { hour: '2-digit', minute: '2-digit' });
@@ -81,13 +85,10 @@ async function cancel() {
       <span class="text-xs font-semibold">{{ ui('Delivery') }}</span>
       <DeliveryStateIndicator :state="state" />
     </div>
-    <p v-if="isUnheard" class="mt-2 text-sm leading-6 text-warning" role="status">{{ ui(UnheardDescription) }}</p>
-    <p v-else class="mt-2 text-sm leading-6">{{ ui(display.description) }}</p>
-    <p v-if="approvalRefusal" class="mt-1 text-xs leading-6 text-warning">{{ ui(approvalRefusal) }}</p>
+    <DeliveryStateText :state="state" :is-unheard="isUnheard" :reason="operation?.message">
+      <p v-if="approvalRefusal" class="mt-1 text-xs leading-6 text-warning">{{ ui(approvalRefusal) }}</p>
+    </DeliveryStateText>
     <template v-if="operation">
-      <p v-if="display.showsReason && operation.message" class="mt-1 text-xs leading-6 text-warning">
-        {{ ui('Reason:') }} {{ ui(operation.message) }}
-      </p>
       <p v-if="operation.nextAttemptAt" class="mt-1 text-xs">
         {{ ui('Next attempt: {time} Tashkent', { time: time(operation.nextAttemptAt) }) }}
       </p>

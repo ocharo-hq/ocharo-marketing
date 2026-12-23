@@ -1,5 +1,6 @@
 export { useDeliveryReview, type DeliveryReview } from './UseDeliveryReview';
 export { useDeliverySettlement, type DeliveryAnswer } from './UseDeliverySettlement';
+export { useHeldPlan } from './UseHeldPlan';
 export { useLinkedPlan } from './UseLinkedPlan';
 export { useNow } from './UseNow';
 export { usePlanActs, type MoveOutcome } from './UsePlanActs';

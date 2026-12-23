@@ -49,6 +49,8 @@ const LostPaid = 'The answer to this request is lost, and it may be paid for. Tr
 export interface WriteOptions<T> {
   /** The statuses the caller explains itself. */
   readonly ownStatuses?: readonly number[];
+  /** Whether the caller shows this refusal, so no toast repeats it; asked after the desk was read again. */
+  readonly isShownByCaller?: (failure: ApiFailure) => boolean;
   /** Whether a repeated request does nothing twice. */
   readonly isRepeatable?: boolean;
   /** The plan whose delivery the write concerns. */
@@ -196,7 +198,7 @@ export function createMarketingWorkspace(navigate: (path: string) => void) {
         const found = await lookUp(options);
         if (found !== undefined) return ResultExtensions.ok(found);
       } else if (OutdatedStatuses.includes(failure.status)) await read(true, AbortSignal.timeout(RereadMs));
-      error.value = writeFailureMessage(failure, options.isRepeatable);
+      if (!options.isShownByCaller?.(failure)) error.value = writeFailureMessage(failure, options.isRepeatable);
       return result;
     });
   }
@@ -240,9 +242,10 @@ export function createMarketingWorkspace(navigate: (path: string) => void) {
     recordEngagement: (body: EngagementInput) =>
       execute('engagement', () => marketingApi.recordEngagement(body), { isRepeatable: true }),
     verifyConnection: (id: string) => execute('verify', () => marketingApi.verifyConnection(id)),
-    queuePublication: (id: string, body: QueuePublicationApiRequest) =>
+    queuePublication: (id: string, body: QueuePublicationApiRequest, isReviewOpen: () => boolean) =>
       execute('queue', () => marketingApi.queuePublication(id, body), {
         isRepeatable: true,
+        isShownByCaller: ({ status }) => status === 409 && isReviewOpen(),
         planId: id,
         recover: ({ publicationOperations }) => publicationOperations?.find((item) => item.id === body.operationId),
       }),

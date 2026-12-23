@@ -11,7 +11,7 @@ import { useRights } from '@ocharomarketing/connect/UseRights';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
 import { useMarketingWorkspace } from '../../../application/common';
-import { useLinkedPlan, useNow, usePlanActs, usePlanWeek } from '../../../application/deliveries';
+import { useHeldPlan, useLinkedPlan, useNow, usePlanActs, usePlanWeek } from '../../../application/deliveries';
 import { DeliveryExtensions, DeliveryState, type ScheduleModel } from '../../../domain/marketing';
 import { OperationsExtensions } from '../../../domain/marketing/OperationsExtensions';
 import MovePlanModal from '../../posts/components/MovePlanModal.vue';
@@ -46,6 +46,11 @@ const operations = computed(
 const link = useLinkedPlan(typeof route.query.plan === 'string' ? route.query.plan : null);
 const week = usePlanWeek(() => now.value);
 const { today, offset, days, plans, weekPlans, isReading, hasFailed, retry } = week;
+/** The week's plans, and the one being authorized wherever a colleague moved it. */
+const { plans: agendaPlans, hold } = useHeldPlan(
+  () => weekPlans.value,
+  () => plans.value,
+);
 /** The plans whose delivery is open. */
 const opened = ref(new Set<string>());
 /** The plan whose new time is being chosen. */
@@ -237,9 +242,9 @@ async function cancel(plan: ScheduleModel): Promise<void> {
         {{ ui('Some plans of this week could not be read, so the list may be incomplete.') }}
         <Button variant="outline" size="sm" class="min-h-11 lg:min-h-0" @click="retry">{{ ui('Retry') }}</Button>
       </p>
-      <div v-if="weekPlans.length" ref="agenda" class="mt-4 divide-y divide-border">
+      <div v-if="agendaPlans.length" ref="agenda" class="mt-4 divide-y divide-border">
         <article
-          v-for="item in weekPlans"
+          v-for="item in agendaPlans"
           :id="`plan-${item.id}`"
           :key="item.id"
           class="flex scroll-mt-4 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-5"
@@ -303,7 +308,7 @@ async function cancel(plan: ScheduleModel): Promise<void> {
             /></Button>
           </div>
           <div v-if="opened.has(item.id)" :id="`delivery-${item.id}`" class="w-full">
-            <DeliveryPanel :plan="item" />
+            <DeliveryPanel :plan="item" @reviewing="hold(item, $event)" />
           </div>
         </article>
       </div>

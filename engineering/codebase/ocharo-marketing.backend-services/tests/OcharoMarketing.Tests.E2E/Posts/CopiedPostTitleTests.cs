@@ -6,7 +6,7 @@ using static OcharoMarketing.Tests.Support.MarketingTestIdentity;
 
 namespace OcharoMarketing.Tests.E2E.Posts;
 
-/// <summary>A post's title is held once: the list, the search, the card recipe and the revision cannot differ.</summary>
+/// <summary>A post's title is held once: list, search, card recipe and revision cannot differ.</summary>
 public sealed class CopiedPostTitleTests
 {
     private const string Drafts = "/api/marketing/drafts";

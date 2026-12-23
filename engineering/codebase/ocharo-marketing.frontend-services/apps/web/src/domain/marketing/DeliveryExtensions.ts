@@ -114,12 +114,11 @@ export const DeliveryExtensions = {
     const operation = DeliveryExtensions.operationOf(workspace, plan.id);
     const connection = workspace.connections.find((item) => item.id === plan.channel && item.kind === 'social');
     if (!workspace.deliverySettings?.publishingEnabled)
-      reasons.push('Automatic publishing is off. The plan stays for manual posting.');
+      return ['Automatic publishing is off. The plan stays for manual posting.'];
     if (operation && !operation.canQueueAgain)
       reasons.push('This plan already has a delivery. Create a new plan to send the post again.');
     else if (plan.status !== 'planned') reasons.push('Only a plan that was not sent can join the queue.');
-    if (draft === undefined)
-      reasons.push('The post of this plan has not loaded yet. Check the status to read it again.');
+    if (draft === undefined) reasons.push('The post of this plan has not loaded yet. Refresh to read it again.');
     else if (DeliveryExtensions.isChanged(plan, draft) || draft?.approvedRevision !== plan.draftRevision)
       reasons.push('The planned revision is not the approved post any more. Create a new plan.');
     if (
