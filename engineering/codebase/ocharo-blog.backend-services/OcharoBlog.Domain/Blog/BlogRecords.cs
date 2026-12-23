@@ -31,6 +31,7 @@ public sealed class TopicRecord
 {
     public string Key { get; set; } = "";
     public int SortOrder { get; set; }
+    public int Revision { get; set; }
     public string Json { get; set; } = "";
 }
 

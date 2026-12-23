@@ -109,8 +109,7 @@ public sealed class BrandKitTests
 
         home.Should().Contain($"/media/{sha}/preview");
         kit.Downloads.Should().Be(1);
-        original.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await original.Content.ReadAsByteArrayAsync()).Should().Equal(logo);
+        original.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         preview.StatusCode.Should().Be(HttpStatusCode.OK);
         (preview.Content.Headers.ContentType?.MediaType).Should().Be("image/webp");
     }

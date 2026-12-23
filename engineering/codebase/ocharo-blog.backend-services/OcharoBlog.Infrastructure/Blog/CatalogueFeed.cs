@@ -1,27 +1,61 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OcharoBlog.Application.Blog.Enums;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Services;
+using OcharoBlog.Infrastructure.Blog.Extensions;
 
 namespace OcharoBlog.Infrastructure.Blog;
 
 /// <summary>Reads a published Platform release; failures never re-expose a withdrawn cached release.</summary>
-public sealed class CatalogueFeed(
+public sealed partial class CatalogueFeed(
     HttpClient http,
     IOptions<BlogOptions> options,
-    ILogger<CatalogueFeed> logger) : ICatalogueFeed
+    ILogger<CatalogueFeed> logger,
+    IMemoryCache? cache = null) : ICatalogueFeed
 {
+    /// <summary>Holds the most skipped products one log line names.</summary>
+    private const int MaxLoggedProducts = 5;
+
     public async Task<IReadOnlyList<CatalogueProduct>> GetProductsAsync(CancellationToken ct) =>
         (await GetCatalogueAsync(ct)).Products;
 
+    /// <inheritdoc />
     public async Task<CatalogueSnapshot> GetCatalogueAsync(CancellationToken ct, string locale = "en")
     {
         locale = CatalogueLanguages.Normalize(locale);
-        var canonical = !string.IsNullOrWhiteSpace(options.Value.PlatformBaseUrl);
-        var origin = (canonical ? options.Value.PlatformBaseUrl : options.Value.CatalogueBaseUrl)?.TrimEnd('/');
-        if (string.IsNullOrEmpty(origin)) return new([]);
+        var snapshot = await ReadAsync(locale, ct);
+
+        // Keep every read, so a withdrawal a catalogue page saw reaches the other pages too.
+        cache?.Set(
+            CacheKey(locale),
+            snapshot,
+            snapshot.Status == CatalogueReleaseStatus.Unavailable
+                ? FeedCacheConstants.FailureLifetime
+                : FeedCacheConstants.AnswerLifetime);
+        return snapshot;
+    }
+
+    /// <inheritdoc />
+    public async Task<CatalogueSnapshot> GetRecentCatalogueAsync(string locale, CancellationToken ct)
+    {
+        locale = CatalogueLanguages.Normalize(locale);
+        return cache?.Get<CatalogueSnapshot>(CacheKey(locale)) ?? await GetCatalogueAsync(ct, locale);
+    }
+
+    private static string CacheKey(string locale)
+    {
+        return $"editorial.catalogue.{locale}";
+    }
+
+    private async Task<CatalogueSnapshot> ReadAsync(string locale, CancellationToken ct)
+    {
+        var canonical = options.Value.ReadsPlatform;
+        if (options.Value.CatalogueOrigin is not { } origin) return CatalogueSnapshot.NotReleased;
         try
         {
             var path =
@@ -32,17 +66,13 @@ public sealed class CatalogueFeed(
             var feed = await http.GetFromJsonAsync<JsonElement>(origin + path, ct);
             if (feed.ValueKind == JsonValueKind.Object && !feed.TryGetProperty("products", out _)
                 && feed.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object) feed = data;
-            if (canonical && (!feed.TryGetProperty("schemaVersion", out var version) || version.GetInt32() != 1
-                || !feed.TryGetProperty("release", out var release) || release.ValueKind != JsonValueKind.Object
-                || !release.TryGetProperty("id", out var releaseId)
-                    || !Guid.TryParse(releaseId.GetString(), out _))) return new([]);
-            var products =
-                feed.GetProperty("products")
-                    .EnumerateArray()
-                    .Select(p => Parse(p, origin, canonical))
-                    .Where(p=>p is not null)
-                    .Cast<CatalogueProduct>()
-                    .ToList();
+            if (canonical && !HasSupportedSchema(feed))
+            {
+                LogSchemaRefused();
+                return CatalogueSnapshot.Unavailable;
+            }
+            if (canonical && !HasRelease(feed)) return CatalogueSnapshot.NotReleased;
+            var products = ParseProducts(feed.GetProperty("products"), origin, canonical);
             var edition = canonical ? ParseEdition(feed, origin, options.Value.BrandSlug, locale) : null;
             var available =
                 Strings(feed, "availableLocales")
@@ -54,17 +84,76 @@ public sealed class CatalogueFeed(
             var catalogues = canonical ? ParseCatalogues(feed, origin, options.Value.BrandSlug, locale, products) : [];
             return new(products, edition, available, catalogues);
         }
-        catch (Exception e) when (e is HttpRequestException
-            or JsonException
-            or TaskCanceledException
-            or KeyNotFoundException
-            or InvalidOperationException
-            or FormatException)
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
         {
-            logger.LogWarning("Published catalogue unavailable at {Origin}: {Message}", origin, e.Message);
-            return new([]);
+            return CatalogueSnapshot.NotReleased;
+        }
+        catch (Exception e) when (e.IsFeedFailure(ct))
+        {
+            LogReleaseUnreadable(e.GetType().Name, (int?)(e as HttpRequestException)?.StatusCode);
+            return CatalogueSnapshot.Unavailable;
         }
     }
+
+    private static bool HasSupportedSchema(JsonElement feed)
+    {
+        return feed.TryGetProperty("schemaVersion", out var version) && version.GetInt32() == 1;
+    }
+
+    private static bool HasRelease(JsonElement feed)
+    {
+        return feed.TryGetProperty("release", out var release)
+            && release.ValueKind == JsonValueKind.Object
+            && release.TryGetProperty("id", out var id)
+            && Guid.TryParse(id.GetString(), out _);
+    }
+
+    /// <summary>Reads each product on its own, so a malformed or repeated one leaves the others readable.</summary>
+    private List<CatalogueProduct> ParseProducts(JsonElement source, string origin, bool canonical)
+    {
+        var products = new List<CatalogueProduct>();
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var skipped = new List<string>();
+        foreach (var (index, entry) in source.EnumerateArray().Index())
+        {
+            if (TryParse(entry, origin, canonical) is { } product && known.Add(product.Id)) products.Add(product);
+            else skipped.Add(ItemKey(entry, index));
+        }
+
+        if (skipped.Count > 0) LogProductsSkipped(skipped.Count, string.Join(", ", skipped.Take(MaxLoggedProducts)));
+        return products;
+    }
+
+    private static CatalogueProduct? TryParse(JsonElement entry, string origin, bool canonical)
+    {
+        try
+        {
+            return Parse(entry, origin, canonical);
+        }
+        catch (Exception e) when (e is KeyNotFoundException
+            or InvalidOperationException
+            or FormatException
+            or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Names a product for the log by its id, or by its place when the id is no plain token.</summary>
+    private static string ItemKey(JsonElement entry, int index)
+    {
+        try
+        {
+            if (entry.ValueKind == JsonValueKind.Object && Text(entry, "id") is { } id && SafeToken(id)) return id;
+        }
+        catch (InvalidOperationException)
+        {
+            // An id with half of a surrogate pair is JSON, but no text.
+        }
+
+        return $"#{index}";
+    }
+
     private static CatalogueEdition? ParseEdition(
         JsonElement feed,
         string origin,
@@ -252,6 +341,16 @@ public sealed class CatalogueFeed(
     private static string? Url(string origin,string? value)=>
         value is not null&&Uri.TryCreate(new Uri(origin+"/"),value,out var uri)&&uri.Scheme is "https"
             or "http"&&uri.Authority==new Uri(origin).Authority?uri.ToString():null;
+    private static int? Pixels(JsonElement image, string name)
+    {
+        return image.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out var pixels)
+            && pixels > 0
+                ? pixels
+                : null;
+    }
+
     private static CatalogueProduct? Parse(JsonElement p,string origin,bool canonical)
     {
         var id=Text(p,"id");
@@ -275,7 +374,10 @@ public sealed class CatalogueFeed(
                 evidence.ValueKind==JsonValueKind.Object?Text(evidence,"kind"):null,
                 evidence.ValueKind==JsonValueKind.Object?Text(evidence,"credit"):null,
                 evidence.ValueKind==JsonValueKind.Object?Text(evidence,"rights"):null,
-                Text(image,"sha256")));
+                Text(image,"sha256"),
+                Url(origin,Text(image,"previewUrl")),
+                Pixels(image,"width"),
+                Pixels(image,"height")));
         }
         long? oldPrice=null;decimal? price=null;string? currency=null;
         if(canonical&&p.TryGetProperty("price",out var modern)
@@ -294,7 +396,8 @@ public sealed class CatalogueFeed(
         var first=images.FirstOrDefault();
         return new(id,name,Text(
             p,
-            "garmentName")??Text(p,"category")??"Ocharo piece",Text(p,"fabric"),oldPrice,first?.Url,first?.Url,
+            "garmentName")??Text(p,"category")??"Ocharo piece",Text(p,"fabric"),oldPrice,first?.Url,
+            first?.PreviewUrl??first?.Url,
             Text(p,"slug")??id,Text(p,"description"),Text(p,"category"),Text(
                 p,
                 "availability"),Strings(p,"sizes"),Strings(
@@ -330,12 +433,23 @@ public sealed class CatalogueFeed(
 
     public async Task<byte[]?> DownloadAsync(string url,CancellationToken ct)
     {
-        var origin=(options.Value.PlatformBaseUrl??options.Value.CatalogueBaseUrl)?.TrimEnd('/');
-        if(origin is null||Url(origin,url)is null)return null;
+        if(options.Value.CatalogueOrigin is not {} origin||Url(origin,url)is null)return null;
         try
         {
             return await http.GetByteArrayAsync(url,ct);
         }
-        catch(Exception e)when(e is HttpRequestException or TaskCanceledException){return null;}
+        catch(Exception e)when(e.IsFeedFailure(ct)){return null;}
     }
+
+    [LoggerMessage(EventId = 2101, Level = LogLevel.Warning,
+        Message = "Catalogue release unreadable ({ExceptionType}, status {StatusCode}); its pages answer 503")]
+    private partial void LogReleaseUnreadable(string exceptionType, int? statusCode);
+
+    [LoggerMessage(EventId = 2102, Level = LogLevel.Warning,
+        Message = "Catalogue release refused for an unsupported schema version; its pages answer 503")]
+    private partial void LogSchemaRefused();
+
+    [LoggerMessage(EventId = 2103, Level = LogLevel.Warning,
+        Message = "Catalogue products skipped: {RejectedCount} malformed or repeated, such as {ItemKeys}")]
+    private partial void LogProductsSkipped(int rejectedCount, string itemKeys);
 }

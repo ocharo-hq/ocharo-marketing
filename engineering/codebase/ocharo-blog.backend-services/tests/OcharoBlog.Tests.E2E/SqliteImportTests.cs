@@ -1,17 +1,10 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Time.Testing;
-using OcharoBlog.Api.Blog;
-using OcharoBlog.Api.Configurations;
 using OcharoBlog.Application.Blog;
 using OcharoBlog.Domain.Blog;
 using OcharoBlog.Infrastructure.Blog;
 using OcharoBlog.Persistence;
-using WoD.Sdk.Beta.Be.Meta;
 
 namespace OcharoBlog.Tests.E2E;
 
@@ -33,7 +26,8 @@ public sealed class SqliteImportTests
         using var anonymous = harness.Anonymous();
         ((await anonymous.GetAsync("/")).StatusCode).Should().Be(HttpStatusCode.ServiceUnavailable);
 
-        var run = await RunAsync(harness, at: new DateTimeOffset(2026, 11, 9, 17, 4, 5, TimeSpan.FromHours(5)));
+        var importedAt = new DateTimeOffset(2026, 11, 9, 17, 4, 5, TimeSpan.FromHours(5));
+        var run = await SqliteImportRun.RunAsync(harness, at: importedAt);
 
         run.Exit.Should().Be(0);
         run.Result.GetProperty("outcome").GetString().Should().Be("imported");
@@ -90,7 +84,7 @@ public sealed class SqliteImportTests
         await using var harness = new BlogHarness(seed: false);
         var rows = await LegacyStore.WriteAsync(harness.StorePath);
 
-        var run = await RunAsync(harness, ["--dry-run"]);
+        var run = await SqliteImportRun.RunAsync(harness, ["--dry-run"]);
 
         run.Exit.Should().Be(0);
         run.Result.GetProperty("outcome").GetString().Should().Be("verified");
@@ -112,7 +106,7 @@ public sealed class SqliteImportTests
         var seeded = Count(harness, "articles");
         await LegacyStore.WriteAsync(harness.StorePath);
 
-        var run = await RunAsync(harness);
+        var run = await SqliteImportRun.RunAsync(harness);
 
         run.Exit.Should().Be(1);
         run.Result.GetProperty("outcome").GetString().Should().Be("refused");
@@ -142,7 +136,7 @@ public sealed class SqliteImportTests
 
         foreach (var arguments in new[] { ["--dry-run"], Array.Empty<string>() })
         {
-            var run = await RunAsync(harness, arguments);
+            var run = await SqliteImportRun.RunAsync(harness, arguments);
 
             run.Exit.Should().Be(2);
             run.Result.GetProperty("outcome").GetString().Should().Be("failed");
@@ -161,7 +155,7 @@ public sealed class SqliteImportTests
     {
         await using var harness = new BlogHarness(seed: false);
 
-        var run = await RunAsync(harness);
+        var run = await SqliteImportRun.RunAsync(harness);
 
         run.Exit.Should().Be(0);
         run.Result.GetProperty("outcome").GetString().Should().Be("nothing-to-import");
@@ -180,7 +174,7 @@ public sealed class SqliteImportTests
         File.Copy(harness.StorePath, kept);
         var at = new DateTimeOffset(2026, 11, 9, 12, 0, 0, TimeSpan.Zero);
 
-        var run = await RunAsync(harness, at: at);
+        var run = await SqliteImportRun.RunAsync(harness, at: at);
 
         run.Exit.Should().Be(0);
         var retired = run.Result.GetProperty("retired").EnumerateArray().Select(name => name.GetString()!).ToList();
@@ -191,7 +185,7 @@ public sealed class SqliteImportTests
 
         // The store comes back, as after a commit whose rename failed: the rows are already the store's.
         File.Copy(kept, harness.StorePath);
-        var rerun = await RunAsync(harness, at: at.AddMinutes(1));
+        var rerun = await SqliteImportRun.RunAsync(harness, at: at.AddMinutes(1));
 
         rerun.Exit.Should().Be(0);
         rerun.Result.GetProperty("outcome").GetString().Should().Be("already-imported");
@@ -220,7 +214,7 @@ public sealed class SqliteImportTests
         ((await owner.GetAsync("/api/identity/session")).StatusCode).Should().Be(HttpStatusCode.OK);
         Tables.Should().AllSatisfy(table => Count(harness, table).Should().Be(0));
 
-        ((await RunAsync(harness)).Exit).Should().Be(0);
+        ((await SqliteImportRun.RunAsync(harness)).Exit).Should().Be(0);
         ((await anonymous.GetAsync("/")).StatusCode).Should().Be(HttpStatusCode.OK);
         ((await owner.GetAsync("/api/blog/articles")).StatusCode).Should().Be(HttpStatusCode.OK);
     }
@@ -233,36 +227,6 @@ public sealed class SqliteImportTests
 
         (await anonymous.GetStringAsync("/")).Should().Contain("Browse all 30 stories");
         harness.Get<SqliteImportGate>().IsPending.Should().BeFalse();
-    }
-
-    /// <summary>Runs <c>import-sqlite</c> through the service host's verb dispatch, over the harness's database and
-    /// store, as the operator job runs it in the release image.</summary>
-    /// <param name="harness">The serving host whose database and store the run shares.</param>
-    /// <param name="arguments">The verb's arguments; none by default.</param>
-    /// <param name="at">The run's clock, which names the retired files; the system clock by default.</param>
-    private static async Task<(int Exit, JsonElement Result, string Error)> RunAsync(BlogHarness harness,
-        string[]? arguments = null, DateTimeOffset? at = null)
-    {
-        var settings = new Dictionary<string, string?>(EditorialSignIn.Settings)
-        {
-            ["ConnectionStrings:OcharoBlog"] = $"Data Source={harness.StorePath}",
-        };
-        foreach (var (key, value) in BlogDatabase.Settings(harness.Database)) settings[key] = value;
-        using var output = new StringWriter();
-        using var error = new StringWriter();
-        var exit = await ServiceHost.RunAsync([SqliteImportCommand.Name, .. arguments ?? []], builder =>
-        {
-            builder.Configuration.AddInMemoryCollection(settings);
-            builder.Configure();
-            if (at is { } now)
-                builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new FakeTimeProvider(now)));
-        }, _ => Task.CompletedTask, verbs => verbs.AddBlogVerbs(), output, error, CancellationToken.None);
-
-        var last = output.ToString().TrimEnd().Split('\n')[^1];
-        last.Should().StartWith("import-result ");
-        var result = JsonDocument.Parse(last["import-result ".Length..]).RootElement;
-        result.GetProperty("exit").GetInt32().Should().Be(exit);
-        return (exit, result, error.ToString());
     }
 
     /// <summary>Asserts every table matched, with the store's row counts on both sides.</summary>

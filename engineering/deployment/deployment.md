@@ -136,6 +136,12 @@ with the service's rendered settings and its `/data` volume mounted:
 - The verb copies every table in one transaction, compares per-table row counts and SHA-256s of the canonical rows
   read back from PostgreSQL, and commits only on a full match; its last line `import-result {json}` carries counts and
   hashes, never row data.
+- The Blog's verb corrects the copied rows as `003-story-integrity` corrects a store already in PostgreSQL: it runs the same
+  file over them before they enter `blog`. Each correction is a `corrected:` line on stderr with its count and keys; a
+  row no rule can correct ends the run with exit `2` and the count of such rows.
+- The Blog's verb opens the store read-only and refuses a table or a column it does not know that holds data. One run
+  goes at a time. A dry run does all of it, rolls back and renames nothing; a real one renames the `-wal`, `-shm` and
+  `-journal` files with the store, the `.db` last. A store whose rows are all in `blog` already is only retired.
 - Exit `0` done, nothing to import, or already imported; `1` refused (a non-empty target holding other rows); `2`
   failed, rolled back (a mismatch, or an organization or person id Identity does not hold, named by table, column and
   count).
@@ -143,3 +149,14 @@ with the service's rendered settings and its `/data` volume mounted:
 - Writes the old release accepts between the `migrate` step and the restart stay only in the SQLite store; the import
   reads the store after the restart, so they are copied too.
 - Prod runs the same steps after its deploy, with the same verbs.
+
+`003-story-integrity` is a contract since `v0.1.19`: the release before keeps serving and saving while it is applied, but
+cannot start again on the migrated schema, so a rollback needs the migration's `Rollback.sql` first. It waits up to five
+seconds a try for open saves, three tries, then `migrate` exits `3` (busy) with nothing changed: run it again. Rehearse it
+on a copy of the store, and read the warnings in PostgreSQL's log: they name each corrected row.
+
+- A story renamed between `migrate` and the switch keeps its old address: the new release takes such renames over as it
+  starts and logs how many. A rename the old release makes in its last seconds, after that start, is taken over at the
+  next start, so restart `blog` once if someone renamed a story during the deploy.
+- In that window the old release answers 500 to translating a story whose address has about 90 characters. Nothing is
+  saved; translate it again after the switch.

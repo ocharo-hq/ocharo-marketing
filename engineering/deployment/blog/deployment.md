@@ -1,6 +1,6 @@
 # deployment/
 
-*Last updated: 2026-11-04*
+*Last updated: 2026-12-23*
 
 Wheelhouse deploys this image as the `blog` service and public site of `../deploy.yml`, with the published pages public and `/studio/` and `/api/blog/*` behind Ocharo's Identity (BFF client `editorial`). A static copy still comes from Sayt → Statik sayt (ZIP). Details: `../deployment.md` § Wheelhouse.
 Rules: wow-two-ws/conventions/development/repo/structure/repo-structure.md
@@ -33,6 +33,9 @@ The file is gitignored and excluded from image builds; tests, review scripts and
 }
 ```
 
-Startup refuses without the client block, `Identity:Resource:Uri` or `Blog:OrganizationId`. Without `Blog:DeskBaseUrl`, background removal reads unavailable. Without `Blog:PlatformBaseUrl`, catalogue and brand
+Startup refuses without the client block, `Identity:Resource:Uri` or `Blog:OrganizationId`, and when `Blog:DeskBaseUrl`,
+`Blog:MarketingBaseUrl` or `Blog:CatalogueAdminUrl` is set to anything but an HTTPS address: a token or a visitor's
+contact details travel there.
+Without `Blog:DeskBaseUrl`, background removal reads unavailable. Without `Blog:PlatformBaseUrl`, catalogue and brand
 reads use the retained pilots (`Blog:CatalogueBaseUrl`, `Blog:BrandBaseUrl`); without `Blog:SeedAssetRoot`, a first seed
 of an empty database stores the stories without their cover images. The OpenAPI document maps only on a local run.

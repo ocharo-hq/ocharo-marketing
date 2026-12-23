@@ -33,7 +33,7 @@ public static class EditorialAccess
     private static readonly HashSet<string> ApprovalSegments = new(StringComparer.Ordinal)
     {
         "publish", "unpublish", "archive", "schedule", "approve", "restore", "queue", "retry", "dispatch", "settings",
-            "cancel", "reconcile",
+            "cancel", "reconcile", "topics",
     };
 
     /// <summary>Whether a request path, in any letter case, is under the public API.</summary>
@@ -52,9 +52,17 @@ public static class EditorialAccess
             && !path.StartsWith(PublicApiPrefix, StringComparison.Ordinal)
         || path == "/preview" || path.StartsWith("/preview/", StringComparison.Ordinal);
 
-    /// <summary>Whether a path names media, which is public while a published article, the site settings or the
-    /// published brand logo use it.</summary>
+    /// <summary>Whether a path names media: an original is private, a web copy public while a page shows it.</summary>
     public static bool IsMediaRoute(string path) => path.StartsWith("/media/", StringComparison.Ordinal);
+
+    /// <summary>Reads the SHA-256 of the image whose web copy a path names; none for an original.</summary>
+    /// <param name="path">A media route's path.</param>
+    public static string? PreviewedImage(string path)
+    {
+        return path.Split('/', StringSplitOptions.RemoveEmptyEntries) is ["media", var sha256, "preview", ..]
+            ? sha256
+            : null;
+    }
 
     /// <summary>Whether a path names an approval action.</summary>
     public static bool IsApproval(string path) => path.Split('/').Any(ApprovalSegments.Contains);

@@ -4,29 +4,19 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql;
 using NpgsqlTypes;
+using OcharoBlog.Domain.Blog.Constants;
+using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 
 namespace OcharoBlog.Persistence.Import;
 
-/// <summary>Copies the SQLite store an earlier release kept into the <c>blog</c> schema once, proves the copy, then
-/// retires the store's files.</summary>
-/// <remarks>
-///   - opens the store read-only; reads the tables <see cref="SqliteImportTables"/> lists, and refuses one it does not
-///     know that holds rows, or a known table's unknown column that holds a value
-///   - copies every table in one PostgreSQL transaction, ids kept, under an advisory lock, then resets identity
-///     sequences
-///   - before copying, counts per column keyed into Identity the rows whose id Identity does not hold, a text that is
-///     no uuid included; any such row fails the run with exit <c>2</c>, naming the table, column and count, never an id
-///   - before committing, hashes each table from SQLite and from PostgreSQL read back in that transaction
-///     (<see cref="ImportDigest"/>); commits only when every table matches, else rolls back with exit <c>2</c>
-///   - refuses with exit <c>1</c>, before any write, a target that already holds rows unless they are exactly the
-///     store's (an import that committed but never retired the store), which it retires
-///   - after the commit, renames <c>ocharo-blog.db</c> and its <c>-wal</c>, <c>-shm</c> and <c>-journal</c> to
-///     <c>ocharo-blog.imported-{UTC yyyyMMddHHmmss}.db</c> and so on, the <c>.db</c> last
-///   - a dry run does all of it, rolls back and renames nothing
-/// </remarks>
+/// <summary>Copies an earlier release's SQLite store into the <c>blog</c> schema once, and retires its files.</summary>
+/// <remarks>Its checks, exit codes and corrections: <c>engineering/deployment/deployment.md</c>.</remarks>
 public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
 {
     private const string LockName = "ocharo-blog:import-sqlite";
+    private const string FormerAddresses = "article_slugs";
+    private const string Staging = "pg_temp";
+    private const string CorrectionScript = "Migrations/003-story-integrity/Apply.sql";
     private const string NothingToImport = "nothing-to-import";
     private static readonly string[] Companions = ["-wal", "-shm", "-journal"];
 
@@ -43,7 +33,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         if (!File.Exists(sourcePath))
             return new(0, NothingToImport, dryRun, name, "No SQLite store at the configured path.", [], []);
 
-        IReadOnlyList<SourceTable> source;
+        IReadOnlyList<TableRows> source;
         try
         {
             source = ReadSource(sourcePath);
@@ -72,14 +62,14 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                     $"Table {BlogSchema.Name}.{missing} is missing; run migrate first.", [], []);
 
             stage = "reading the target";
-            var existing = await DigestTargetAsync(connection, ct);
-            if (existing.Any(table => table.Digest.Rows > 0))
+            var existing = await ReadTablesAsync(connection, BlogSchema.Name, ct);
+            if (existing.Any(table => table.Rows.Count > 0))
             {
                 var current = Compare(source, existing);
                 await transaction.RollbackAsync(ct);
-                if (!current.All(table => table.Matches))
+                if (!source.Zip(existing, IsHeld).All(isHeld => isHeld))
                     return new(1, "refused", dryRun, name,
-                        "The blog schema already holds rows the store does not; nothing was copied.", current, []);
+                        "The blog schema holds other rows than the store; nothing was copied.", current, []);
                 return dryRun
                     ? new(0, "already-imported", dryRun, name, null, current, [])
                     : Retire(sourcePath, "already-imported", current);
@@ -97,35 +87,47 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                 stage = $"copying {table.Table.Target}";
                 await CopyAsync(connection, table, ct);
             }
-            stage = "resetting identity sequences";
-            await ResetSequencesAsync(connection, ct);
 
             stage = "reading the copy back";
-            var tables = Compare(source, await DigestTargetAsync(connection, ct));
+            var tables = Compare(source, await ReadTablesAsync(connection, Staging, ct));
             if (!tables.All(table => table.Matches))
             {
                 await transaction.RollbackAsync(ct);
                 return new(2, "mismatch", dryRun, name,
                     "PostgreSQL read back differs from SQLite; rolled back.", tables, []);
             }
+
+            stage = "correcting the rows";
+            var corrections = await CorrectAsync(connection, ct);
+            stage = "moving the rows into the schema";
+            await PublishAsync(connection, ct);
+            stage = "resetting identity sequences";
+            await ResetSequencesAsync(connection, ct);
             if (dryRun)
             {
                 await transaction.RollbackAsync(ct);
-                return new(0, "verified", dryRun, name, null, tables, []);
+                return new(0, "verified", dryRun, name, null, tables, []) { Corrections = corrections };
             }
 
             stage = "committing";
             await transaction.CommitAsync(ct);
-            return Retire(sourcePath, "imported", tables);
+            return Retire(sourcePath, "imported", tables) with { Corrections = corrections };
         }
         catch (SourceRefusedException refused)
         {
             return new(1, "refused", dryRun, name, refused.Message, [], []);
         }
+        catch (PostgresException exception) when (exception is
+            { SqlState: PostgresErrorCodes.CheckViolation, ConstraintName: null })
+        {
+            // The correction script's own refusal, which counts rows and names none.
+            return new(2, "failed", dryRun, name, exception.MessageText, [], []);
+        }
         catch (PostgresException exception)
         {
+            var constraint = exception.ConstraintName is { } broken ? $" ({broken})" : "";
             return new(2, "failed", dryRun, name,
-                $"PostgreSQL {exception.SqlState} while {stage}; rolled back.", [], []);
+                $"PostgreSQL {exception.SqlState}{constraint} while {stage}; rolled back.", [], []);
         }
         catch (NpgsqlException)
         {
@@ -169,7 +171,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
     }
 
     /// <summary>Reads every listed table of the store, read-only, in one read transaction.</summary>
-    private static IReadOnlyList<SourceTable> ReadSource(string path)
+    private static IReadOnlyList<TableRows> ReadSource(string path)
     {
         var connectionString = new SqliteConnectionStringBuilder
         {
@@ -190,12 +192,12 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                 throw new SourceRefusedException($"The store's table {unknown} holds rows the import does not know.");
         }
 
-        var tables = new List<SourceTable>();
+        var tables = new List<TableRows>();
         foreach (var table in SqliteImportTables.All)
         {
             if (!present.Contains(table.Source))
             {
-                tables.Add(new SourceTable(table, []));
+                tables.Add(new TableRows(table, []));
                 continue;
             }
             var columns = Strings(connection, $"SELECT name FROM pragma_table_info('{table.Source}')")
@@ -223,7 +225,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                     row[index] = FromSqlite(reader, index, table, table.Columns[index]);
                 rows.Add(row);
             }
-            tables.Add(new SourceTable(table, rows));
+            tables.Add(new TableRows(table, rows));
         }
         return tables;
     }
@@ -273,14 +275,19 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         }
     }
 
-    /// <summary>Copies one table's rows by binary COPY, keeping every id.</summary>
-    private static async Task CopyAsync(NpgsqlConnection connection, SourceTable table, CancellationToken ct)
+    /// <summary>Copies one table's rows by binary COPY, keeping every id, to a temporary table of its name.</summary>
+    /// <remarks>It holds the copied columns and their key alone: no constraint meets an uncorrected row.</remarks>
+    private static async Task CopyAsync(NpgsqlConnection connection, TableRows table, CancellationToken ct)
     {
+        var columns = Columns(table.Table);
+        var key = string.Join(", ", table.Table.Columns.Take(table.Table.KeyCount).Select(column => column.Target));
+        await ExecuteAsync(connection, $"CREATE TEMP TABLE {table.Table.Target} AS "
+            + $"SELECT {columns} FROM {BlogSchema.Name}.{table.Table.Target} WITH NO DATA; "
+            + $"ALTER TABLE {Staging}.{table.Table.Target} ADD PRIMARY KEY ({key})", ct);
         if (table.Rows.Count == 0)
             return;
-        var columns = string.Join(", ", table.Table.Columns.Select(column => column.Target));
         await using var copy = await connection.BeginBinaryImportAsync(
-            $"COPY {BlogSchema.Name}.{table.Table.Target} ({columns}) FROM STDIN (FORMAT BINARY)", ct);
+            $"COPY {Staging}.{table.Table.Target} ({columns}) FROM STDIN (FORMAT BINARY)", ct);
         foreach (var row in table.Rows)
         {
             await copy.StartRowAsync(ct);
@@ -302,6 +309,57 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
         }
         await copy.CompleteAsync(ct);
     }
+
+    /// <summary>Runs <c>003-story-integrity</c> over the temporary tables and returns the warnings it raised.</summary>
+    private static async Task<IReadOnlyList<string>> CorrectAsync(NpgsqlConnection connection, CancellationToken ct)
+    {
+        await using var script = typeof(SqliteImporter).Assembly.GetManifestResourceStream(CorrectionScript)
+            ?? throw new InvalidOperationException($"{CorrectionScript} is not embedded.");
+        using var reader = new StreamReader(script);
+        var sql = await reader.ReadToEndAsync(ct);
+
+        var warnings = new List<string>();
+        void Keep(object sender, NpgsqlNoticeEventArgs notice)
+        {
+            if (notice.Notice.InvariantSeverity == "WARNING") warnings.Add(notice.Notice.MessageText);
+        }
+
+        connection.Notice += Keep;
+        try
+        {
+            await ExecuteAsync(
+                connection,
+                sql.Replace(MigrationConstants.SchemaPlaceholder, Staging, StringComparison.Ordinal),
+                ct);
+        }
+        finally
+        {
+            connection.Notice -= Keep;
+        }
+
+        return warnings;
+    }
+
+    /// <summary>Moves the corrected rows and the former addresses into the schema, and drops what it staged.</summary>
+    private static async Task PublishAsync(NpgsqlConnection connection, CancellationToken ct)
+    {
+        var tables = SqliteImportTables.All.Select(table => (Name: table.Target, Columns: Columns(table)))
+            .Append((Name: FormerAddresses, Columns: "slug, article_id, replaced_at"))
+            .ToList();
+        foreach (var (table, columns) in tables)
+            await ExecuteAsync(
+                connection,
+                $"INSERT INTO {BlogSchema.Name}.{table} ({columns}) SELECT {columns} FROM {Staging}.{table}",
+                ct);
+        await ExecuteAsync(
+            connection,
+            $"DROP TABLE {string.Join(", ", tables.Select(table => $"{Staging}.{table.Name}"))}; "
+                + $"DROP FUNCTION {Staging}.adopt_earlier_renames()",
+            ct);
+    }
+
+    private static string Columns(ImportTable table) =>
+        string.Join(", ", table.Columns.Select(column => column.Target));
 
     /// <summary>Moves each identity column's sequence past the rows the copy kept, so the next insert never
     /// collides.</summary>
@@ -332,7 +390,7 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
     /// <summary>Counts, for each column keyed into Identity, the store's rows whose id the table its foreign key names
     /// does not hold; null when every id is Identity's, else a reason naming each such column and its count.</summary>
     private static async Task<string?> UnknownIdentityIdsAsync(
-        NpgsqlConnection connection, IReadOnlyList<SourceTable> source, CancellationToken ct)
+        NpgsqlConnection connection, IReadOnlyList<TableRows> source, CancellationToken ct)
     {
         var unknown = new List<string>();
         foreach (var table in source.Where(table => table.Rows.Count > 0))
@@ -369,29 +427,28 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
             : $"Identity holds no such organization or person for {string.Join(", ", unknown)}; nothing was copied.";
     }
 
-    /// <summary>Names the first listed table the schema lacks, or null.</summary>
+    /// <summary>Names the first table the import fills that the schema lacks, or null.</summary>
     private static async Task<string?> MissingTableAsync(NpgsqlConnection connection, CancellationToken ct)
     {
-        foreach (var table in SqliteImportTables.All)
+        foreach (var table in SqliteImportTables.All.Select(table => table.Target).Append(FormerAddresses))
         {
             await using var command = new NpgsqlCommand("SELECT to_regclass($1) IS NULL", connection);
-            command.Parameters.Add(new NpgsqlParameter { Value = $"{BlogSchema.Name}.{table.Target}" });
+            command.Parameters.Add(new NpgsqlParameter { Value = $"{BlogSchema.Name}.{table}" });
             if (await command.ExecuteScalarAsync(ct) is true)
-                return table.Target;
+                return table;
         }
         return null;
     }
 
-    /// <summary>Reads every listed table from PostgreSQL in canonical form and hashes it.</summary>
-    private static async Task<IReadOnlyList<(ImportTable Table, ImportDigest Digest)>> DigestTargetAsync(
-        NpgsqlConnection connection, CancellationToken ct)
+    /// <summary>Reads every listed table of <paramref name="schema"/> from PostgreSQL in canonical form.</summary>
+    private static async Task<IReadOnlyList<TableRows>> ReadTablesAsync(
+        NpgsqlConnection connection, string schema, CancellationToken ct)
     {
-        var digests = new List<(ImportTable, ImportDigest)>();
+        var tables = new List<TableRows>();
         foreach (var table in SqliteImportTables.All)
         {
-            var columns = string.Join(", ", table.Columns.Select(column => column.Target));
             await using var command = new NpgsqlCommand(
-                $"SELECT {columns} FROM {BlogSchema.Name}.{table.Target}", connection);
+                $"SELECT {Columns(table)} FROM {schema}.{table.Target}", connection);
             await using var reader = await command.ExecuteReaderAsync(ct);
             var rows = new List<object?[]>();
             while (await reader.ReadAsync(ct))
@@ -408,20 +465,38 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
                     };
                 rows.Add(row);
             }
-            digests.Add((table, ImportDigest.Of(table, rows)));
+            tables.Add(new TableRows(table, rows));
         }
-        return digests;
+        return tables;
     }
 
-    /// <summary>Pairs the store's digests with the target's, table by table.</summary>
+    /// <summary>Hashes the store's tables and PostgreSQL's, table by table.</summary>
     private static IReadOnlyList<SqliteImportTableResult> Compare(
-        IReadOnlyList<SourceTable> source, IReadOnlyList<(ImportTable Table, ImportDigest Digest)> target) =>
+        IReadOnlyList<TableRows> source, IReadOnlyList<TableRows> target) =>
         source.Zip(target, (from, to) =>
         {
-            var digest = ImportDigest.Of(from.Table, from.Rows);
+            var (stored, copied) = (ImportDigest.Of(from.Table, from.Rows), ImportDigest.Of(to.Table, to.Rows));
             return new SqliteImportTableResult(
-                from.Table.Target, digest.Rows, digest.Sha256, to.Digest.Rows, to.Digest.Sha256);
+                from.Table.Target, stored.Rows, stored.Sha256, copied.Rows, copied.Sha256);
         }).ToArray();
+
+    /// <summary>Whether the target holds each row of the store's table, as it was or as a correction left it.</summary>
+    /// <remarks>A corrected row has a later revision; an edit after the import shows in the story's history.</remarks>
+    private static bool IsHeld(TableRows source, TableRows target)
+    {
+        var table = source.Table;
+        var revision = table.Target is "articles" or "site_settings" ? table.IndexOf("revision") : -1;
+        var fileName = table.Target == "media_blobs" ? table.IndexOf("file_name") : -1;
+        var held = target.Rows.ToDictionary(row => row[0]!);
+        return source.Rows.All(row => held.TryGetValue(row[0]!, out var kept)
+            && (IsSame(row, kept)
+                || (revision >= 0 && (long)kept[revision]! > (long)row[revision]!)
+                || (fileName >= 0 && ((string)row[fileName]!).Length > KeyBounds.FileNameMaxLength
+                    && IsSame([.. row.Select((value, index) => index == fileName ? kept[index] : value)], kept))));
+
+        bool IsSame(object?[] left, object?[] right) =>
+            ImportDigest.Of(table, [left]) == ImportDigest.Of(table, [right]);
+    }
 
     private static long Microseconds(DateTime utc) =>
         (long)Math.Floor(
@@ -460,8 +535,8 @@ public sealed class SqliteImporter(NpgsqlDataSource target, TimeProvider time)
     private static SourceRefusedException Refused(ImportTable table, ImportColumn column, string problem) =>
         new($"The store's column {table.Source}.{column.Source} {problem}.");
 
-    /// <summary>One table as the store holds it, each value in canonical form.</summary>
-    private sealed record SourceTable(ImportTable Table, IReadOnlyList<object?[]> Rows);
+    /// <summary>One table as the store or PostgreSQL holds it, each value in canonical form.</summary>
+    private sealed record TableRows(ImportTable Table, IReadOnlyList<object?[]> Rows);
 
     /// <summary>Stops the run before any write: the store holds what the import cannot copy faithfully, or the target
     /// lacks what <c>migrate</c> makes.</summary>

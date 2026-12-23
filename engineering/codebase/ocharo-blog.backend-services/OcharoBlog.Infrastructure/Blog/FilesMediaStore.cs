@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OcharoBlog.Application.Blog.Errors;
@@ -11,7 +12,6 @@ using WoD.Sdk.Beta.Be.Files.References;
 using WoD.Sdk.Beta.Be.Files.Store;
 using WoD.Sdk.Beta.Be.Files.Uploads;
 using WoD.Sdk.Beta.Be.Files.Urls;
-using WoD.Sdk.Beta.Be.Media.Images;
 
 namespace OcharoBlog.Infrastructure.Blog;
 
@@ -26,17 +26,13 @@ public static class BlogFiles
     /// <summary>The record type of the reference that keeps a stored file alive; its record id is the
     /// SHA-256.</summary>
     public const string MediaReference = "editorial.media";
+
+    /// <summary>The Files sizes that hold <see cref="MediaPreview.Widths"/>: 480, 900 and 1400 pixels wide.</summary>
+    public static IReadOnlyList<string> PreviewPresets { get; } = ["s2", "s4", "s5"];
 }
 
-/// <summary>Stores originals and edited derivatives in WoD Files once per SHA-256, and links to them for
-/// <see cref="MediaContent.LinkLifetime"/>; Files makes the 1400 px WebP preview as a variant, so none is written here.
-/// A
-/// file stored before Files reads from the local blob folder through <see cref="MediaStore"/> until the migration fills
-/// its
-/// id. Server-side reads (editing, static exports) take the original from Files and render a preview from it. A file
-/// another Ocharo app keeps in Files (Brand's logo) is referenced, never copied.</summary>
-/// <remarks>A person's request calls Files with their exchanged token, any other call (the seeder, an anonymous public
-/// render) with Editorial's own; the Files client picks by whether the request has a signed-in session.</remarks>
+/// <summary>Keeps images in WoD Files, once per SHA-256, and links to them for a short time.</summary>
+/// <remarks>Described in <c>engineering/architecture/blog/architecture.md</c>, section Media.</remarks>
 public sealed class FilesMediaStore(
     IBlogRepository repository,
     IFileUploadsBroker uploads,
@@ -46,7 +42,8 @@ public sealed class FilesMediaStore(
     MediaStore local,
     IOptions<BlogOptions> options,
     TimeProvider time,
-    IImageService images) : IMediaStore
+    MediaRenditions renditions,
+    IMemoryCache cache) : IMediaStore
 {
     public Task<Result<MediaBlobRecord>> StoreAsync(byte[] bytes, string fileName, CancellationToken ct)
     {
@@ -84,6 +81,7 @@ public sealed class FilesMediaStore(
                 ContentType = info.ContentType,
                 AppId = BlogFiles.AppId,
                 IdempotencyKey = $"{BlogFiles.MediaReference}:{sha}",
+                VariantPresets = BlogFiles.PreviewPresets,
             };
             uploaded = await uploads.UploadAsync(content, spec, ct);
         }
@@ -116,52 +114,61 @@ public sealed class FilesMediaStore(
         return Result<MediaBlobRecord>.Ok(record);
     }
 
-    public async Task<MediaContent?> OpenAsync(string sha256, bool preview, CancellationToken ct)
+    public async Task<MediaContent?> OpenAsync(string sha256, int? width, CancellationToken ct)
     {
         if (!MediaInput.IsSha256(sha256)) return null;
         var record = await repository.FindMediaAsync(sha256, ct);
         if (record is null) return null;
-        if (record.FileId is null || !FileId.TryParse(record.FileId, out var id))
-            return await local.OpenLocalAsync(record, preview, ct);
+        // Files answers a width with the original when it made no variant, and an original keeps its metadata.
+        if (record.FileId is null
+            || !FileId.TryParse(record.FileId, out var id)
+            || width is not null && !await HasVariantsAsync(id, ct))
+        {
+            return await ReadAsync(record, width, ct) is { } content
+                ? new MediaContent(record, MediaInput.ServedType(record, width), null, content)
+                : null;
+        }
 
         var spec = new UrlSpec
         {
             Lifetime = MediaContent.LinkLifetime,
-            Width = preview ? MediaInput.PreviewSize(options.Value) : null
+            Width = width is { } asked ? Math.Min(asked, MediaInput.PreviewSize(options.Value)) : null,
         };
         var link = Unwrap(await urls.IssueAsync(id, spec, ct));
-        return new MediaContent(record, preview ? "image/webp" : record.ContentType, link.Url, null);
+        return new MediaContent(record, MediaInput.ServedType(record, width), link.Url, null);
     }
 
-    public async Task<(MediaBlobRecord Record, Stream Content)?> ReadAsync(
-        string sha256,
-        bool preview,
-        CancellationToken ct)
+    /// <summary>Tells whether Files made a smaller copy of an image as it was uploaded, which never changes.</summary>
+    private async Task<bool> HasVariantsAsync(FileId id, CancellationToken ct)
     {
-        if (!MediaInput.IsSha256(sha256)) return null;
-        var record = await repository.FindMediaAsync(sha256, ct);
-        if (record is null) return null;
+        var key = $"editorial.media.variants.{id}";
+        if (cache.TryGetValue(key, out bool known)) return known;
+
+        var hasVariants = Unwrap(await store.GetAsync(id, ct)).Variants.Count > 0;
+        cache.Set(key, hasVariants, VariantsLifetime);
+        return hasVariants;
+    }
+
+    /// <summary>Holds how long the answer about a file's variants is kept.</summary>
+    private static readonly TimeSpan VariantsLifetime = TimeSpan.FromHours(6);
+
+    /// <summary>Reads an original from Files; a copy is made here, since Files gives its variants as links.</summary>
+    public async Task<Stream?> ReadAsync(MediaBlobRecord record, int? width, CancellationToken ct)
+    {
         if (record.FileId is null || !FileId.TryParse(record.FileId, out var id))
-            return await local.ReadLocalAsync(record, preview, ct);
+            return await local.ReadAsync(record, width, ct);
 
+        return width is { } asked
+            ? await renditions.OpenAsync(record.Sha256, asked, token => ReadOriginalAsync(id, token), ct)
+            : await ReadOriginalAsync(id, ct);
+    }
+
+    private async Task<Stream?> ReadOriginalAsync(FileId id, CancellationToken ct)
+    {
         var opened = await store.OpenReadAsync(id, null, ct);
-        if (opened is Result<FileContent>.Failure { Error.Type: AppErrorType.NotFound }) return null;
-        var content = Unwrap(opened).Content;
-        if (!preview) return (record, content);
-
-        // Files keeps the preview as a link-only variant; a server-side read renders the same WebP from the original.
-        byte[] original;
-        await using (content)
-        {
-            using var buffer = new MemoryStream();
-            await content.CopyToAsync(buffer, ct);
-            original = buffer.ToArray();
-        }
-        return (
-            record,
-            new MemoryStream(
-                await MediaInput.PreviewAsync(images, original, MediaInput.PreviewSize(options.Value), ct),
-                false));
+        return opened is Result<FileContent>.Failure { Error.Type: AppErrorType.NotFound }
+            ? null
+            : Unwrap(opened).Content;
     }
 
     public async Task<MediaBlobRecord?> ReferenceAsync(

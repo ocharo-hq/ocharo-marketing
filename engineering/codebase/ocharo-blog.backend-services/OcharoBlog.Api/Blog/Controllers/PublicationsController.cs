@@ -13,9 +13,11 @@ namespace OcharoBlog.Api.Blog.Controllers;
 [ApiController]
 public sealed class PublicationsController(ISender sender) : ControllerBase
 {
-    /// <summary>Renders a public app's page; a miss answers the public site's not-found page as a document.</summary>
+    /// <summary>Renders a public app's page; a miss answers the app's own not-found page as a document.</summary>
     [HttpGet("/{publication:regex(^(atlas|wear|catalogue)$)}")]
     [HttpGet("/{publication:regex(^(atlas|wear|catalogue)$)}/{**tail}")]
+    [HttpHead("/{publication:regex(^(atlas|wear|catalogue)$)}")]
+    [HttpHead("/{publication:regex(^(atlas|wear|catalogue)$)}/{**tail}")]
     [DocumentResponses]
     public Task<IActionResult> Public(string publication, string? tail, CancellationToken ct)
     {
@@ -55,18 +57,19 @@ public sealed class PublicationsController(ISender sender) : ControllerBase
         };
         var result = await sender.SendAsync(query, ct);
 
-        return await result.Match<Task<IActionResult>>(
+        return result.Match<IActionResult>(
             ok =>
             {
-                if (preview || publication == "catalogue")
+                // Only a preview has no page for a miss, and keeps its bare 404.
+                if (ok.Data.Page is not { } page) return NotFound();
+
+                // An editor's preview shows the page itself; only the public address answers 503.
+                var answer = preview ? Content(page.Content, page.ContentType) : this.Answer(page);
+                // A withdrawn release disappears at once, so no copy of a catalogue page is kept.
+                if (preview || (publication == "catalogue" && page.Version is null))
                     Response.Headers.CacheControl = "no-store";
-                if (ok.Data.Page is { } page)
-                    return Task.FromResult<IActionResult>(Content(page.Content, page.ContentType));
-                // A preview keeps its bare 404; a public miss gets the public site's not-found page.
-                return preview
-                    ? Task.FromResult<IActionResult>(NotFound())
-                    : this.NotFoundPageAsync(sender, Request.Path.Value ?? path, ct);
+                return answer;
             },
-            fail => Task.FromResult<IActionResult>(this.ToProblem(fail.Error)));
+            fail => this.ToProblem(fail.Error));
     }
 }

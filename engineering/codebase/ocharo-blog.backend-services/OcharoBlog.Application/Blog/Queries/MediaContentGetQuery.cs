@@ -10,6 +10,6 @@ public sealed record MediaContentGetQuery : IQuery<AppResult<MediaOpening>>
     /// <summary>Gets the image's SHA-256, as its route names it.</summary>
     public required string Sha256 { get; init; }
 
-    /// <summary>Gets whether the web preview is asked for instead of the original.</summary>
-    public bool Preview { get; init; }
+    /// <summary>Gets the width of the web copy asked for; none for the original.</summary>
+    public int? Width { get; init; }
 }

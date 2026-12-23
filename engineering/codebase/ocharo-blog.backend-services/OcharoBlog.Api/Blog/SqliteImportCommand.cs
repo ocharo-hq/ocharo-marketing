@@ -70,6 +70,8 @@ public static class SqliteImportCommand
                 $"{table.Table}: SQLite {table.SourceRows} rows {table.SourceSha256[..12]}, "
                 + $"PostgreSQL {table.TargetRows} rows {table.TargetSha256[..12]}"
                 + (table.Matches ? "" : " - differs"));
+        foreach (var correction in result.Corrections)
+            await error.WriteLineAsync($"corrected: {correction}");
         foreach (var name in result.Retired)
             await error.WriteLineAsync($"retired as {name}");
         await error.WriteLineAsync(result.Reason is null

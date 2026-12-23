@@ -4,8 +4,10 @@ using System.Text.Json;
 using OcharoBlog.Application.Blog;
 using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
+using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
+using OcharoBlog.Domain.Blog.Constants;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Media.BackgroundRemoval;
@@ -15,12 +17,10 @@ namespace OcharoBlog.Infrastructure.Blog;
 
 /// <summary>Applies SDK edits to immutable source bytes; preview never persists or changes stories.</summary>
 public sealed class MediaEditingService(
-    IMediaStore media, IImageService images, IEditorialImageWorker worker, TimeProvider time) : IMediaEditingService
+    IBlogRepository repository, IMediaStore media, IImageService images, IEditorialImageWorker worker,
+    TimeProvider time) : IMediaEditingService
 {
     private static readonly SemaphoreSlim Operations = new(2, 2);
-    public const int MaximumBytes = 20 * 1024 * 1024;
-    public const long MaximumPixels = 20_000_000;
-    public const int MaximumDimension = 8192;
 
     public Task<ImageWorkerStatus> BackgroundStatusAsync(CancellationToken ct)
     {
@@ -34,19 +34,20 @@ public sealed class MediaEditingService(
 
     private async Task<Result<EditedImage>> RenderAsync(string sha, MediaEditRecipe recipe, CancellationToken ct)
     {
-        if (await media.ReadAsync(sha, false, ct) is not { } opened)
+        if (await repository.FindMediaAsync(sha, ct) is not { } record
+            || await media.ReadAsync(record, null, ct) is not { } source)
             return Fail<EditedImage>(BlogErrors.NotFound("Image"));
-        await using var source = opened.Content;
-        if (opened.Record.ByteLength > MaximumBytes)
+        await using var opened = source;
+        if (record.ByteLength > MediaBounds.MaxBytes)
             return Fail<EditedImage>(BlogErrors.TooLarge(
-                "Editing supports images up to 20 MiB. Your original is unchanged."));
+                $"Editing supports images up to {MediaBounds.MaxMebibytes} MiB. Your original is unchanged."));
         using var buffer = new MemoryStream();
         var chunk = new byte[8192];
         int count;
         while ((count = await source.ReadAsync(chunk, ct)) > 0)
         {
-            if (buffer.Length + count > MaximumBytes)
-                return Fail<EditedImage>(BlogErrors.TooLarge("Image exceeds 20 MiB."));
+            if (buffer.Length + count > MediaBounds.MaxBytes)
+                return Fail<EditedImage>(BlogErrors.TooLarge($"Image exceeds {MediaBounds.MaxMebibytes} MiB."));
             buffer.Write(chunk, 0, count);
         }
         var bytes = buffer.ToArray();
@@ -189,8 +190,8 @@ public sealed class MediaEditingService(
             || (long)c.X + c.Width > source.Width || (long)c.Y + c.Height > source.Height))
             return BlogErrors.Invalid("Crop must fit inside the upright original image.");
         if (r.Resize is { } size && (size.Width <= 0 || size.Height <= 0
-            || size.Width > MaximumDimension || size.Height > MaximumDimension
-            || (long)size.Width * size.Height > MaximumPixels))
+            || size.Width > MediaBounds.MaxDimension || size.Height > MediaBounds.MaxDimension
+            || (long)size.Width * size.Height > MediaBounds.MaxPixels))
             return BlogErrors.Invalid("Resize must remain within 8192 pixels per side and 20 megapixels.");
         return null;
     }

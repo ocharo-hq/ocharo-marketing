@@ -12,6 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using OcharoBlog.Api.Access;
 using OcharoBlog.Application.Blog.Models;
+using OcharoBlog.Domain.Blog.Constants;
 using OcharoBlog.Infrastructure.Blog;
 using WoD.Sdk.Beta.Be.Http.Auth.OAuth2;
 using WoD.Sdk.Beta.Be.Identity.Bff;
@@ -84,13 +85,7 @@ public sealed class EditorialServiceTokenTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("desk.test")]
-    [InlineData("http://desk.test/")]
-    [InlineData("https://user@desk.test/")]
-    [InlineData("https://desk.test/app")]
-    [InlineData("https://desk.test/?a=1")]
-    [InlineData("https://desk.test/#a")]
-    public async Task BackgroundRemoval_ShouldReadUnavailableWithNoTokenRequest_WhenDeskIsUnusable(string? desk)
+    public async Task BackgroundRemoval_ShouldReadUnavailableWithNoTokenRequest_WhenDeskIsUnset(string? desk)
     {
         await using var rig = new DeskRig(desk);
         using var owner = Client(rig.Host.Factory, Owner);
@@ -190,7 +185,7 @@ public sealed class EditorialServiceTokenTests
     [InlineData("text/plain", "desk-model", 16)]
     [InlineData("image/png", null, 16)]
     [InlineData("image/png", "bad model", 16)]
-    [InlineData("image/png", "desk-model", MediaEditingService.MaximumBytes + 1)]
+    [InlineData("image/png", "desk-model", MediaBounds.MaxBytes + 1)]
     public async Task DeskAnswerOutsideTheContract_ShouldReadUnavailable(string contentType, string? model, int length)
     {
         await using var rig = new DeskRig

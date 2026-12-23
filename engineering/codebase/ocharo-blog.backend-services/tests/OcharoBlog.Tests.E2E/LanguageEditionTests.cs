@@ -15,6 +15,7 @@ public sealed class LanguageEditionTests
     {
         await using var harness = new BlogHarness();
         var client = harness.Client();
+        await PublicContent.SetAddressAsync(client);
         var list = await client.GetFromJsonAsync<JsonElement>("/api/blog/articles?q=the-nimcha-in-a-new-light");
         var sourceId = list[0].GetProperty("id").GetString();
 
@@ -80,6 +81,7 @@ public sealed class LanguageEditionTests
                 "pieces", name =
                     pieces.GetProperty("name").GetString(), @short = pieces.GetProperty("short").GetString(),
             description = pieces.GetProperty("description").GetString(), sortOrder = 0,
+            expectedRevision = pieces.GetProperty("revision").GetInt32(),
             translations = new Dictionary<string, object>
             {
                 ["uz"] = new

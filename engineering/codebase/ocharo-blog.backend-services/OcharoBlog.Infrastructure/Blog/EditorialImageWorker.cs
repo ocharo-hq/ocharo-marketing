@@ -7,6 +7,7 @@ using OcharoBlog.Application.Blog;
 using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Services;
+using OcharoBlog.Domain.Blog.Constants;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Identity.Core.Organizations;
@@ -82,7 +83,7 @@ public sealed class EditorialImageWorker(
                 return Removal(Unavailable());
             var models = response.Headers.TryGetValues("X-Image-Model", out var values) ? values.ToArray() : [];
             if (models.Length != 1 || !IsModelName(models[0])) return Removal(Unavailable());
-            if (await ReadAsync(response.Content, MediaEditingService.MaximumBytes, deadline.Token) is not { } removed)
+            if (await ReadAsync(response.Content, MediaBounds.MaxBytes, deadline.Token) is not { } removed)
                 return Removal(Unavailable());
             return Result<(byte[] Bytes, string Model)>.Ok((removed, models[0]));
         }

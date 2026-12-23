@@ -25,12 +25,7 @@ public static class PublicNotFoundExtensions
         var result = await sender.SendAsync(new SiteNotFoundPageGetQuery { Path = path }, ct);
 
         return result.Match<IActionResult>(
-            ok => new ContentResult
-            {
-                StatusCode = StatusCodes.Status404NotFound,
-                Content = ok.Data.Content,
-                ContentType = ok.Data.ContentType,
-            },
+            ok => controller.Answer(ok.Data),
             fail => controller.ToProblem(fail.Error));
     }
 }

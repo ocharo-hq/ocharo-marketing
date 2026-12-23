@@ -34,18 +34,60 @@ public sealed partial class PublicationSiteService
                 + "=\""
                 + E(CatalogueLocaleUrl(WebUtility.HtmlDecode(match.Groups["url"].Value), locale))
                 + "\"");
-    private static string CatalogueLanguageNavigation(Model m, string path = "/catalogue/") => m.IsStaticExport
-        ? $"<div class=\"catalogue-languages\"><span>Catalogue language</span><span lang=\"{m.Locale}\">"
-            + $"{E(Language(m.Locale))}</span></div>"
-        : "<nav class=\"catalogue-languages\" aria-label=\"Catalogue language\"><span>Catalogue language</span>"
-        + Join((m.AvailableLocales ?? (m.Edition is { } edition ? new[] { edition.Locale } : []))
+
+    /// <summary>Renders the catalogue's languages; nothing on a page that knows none.</summary>
+    /// <param name="m">The model the page reads.</param>
+    /// <param name="path">Where a language leads whose release did not name this page or what holds it.</param>
+    private static string CatalogueLanguageNavigation(Model m, string path)
+    {
+        if (m.IsStaticExport)
+            return $"<div class=\"catalogue-languages\"><span>Catalogue language</span><span lang=\"{m.Locale}\">"
+                + $"{E(Language(m.Locale))}</span></div>";
+
+        var locales = (m.AvailableLocales ?? (m.Edition is { } edition ? [edition.Locale] : []))
             .Where(CatalogueLanguages.Supported)
             .Distinct(StringComparer.Ordinal)
-            .Select(locale =>
-                $"<a href=\"{E(path)}?locale={locale}\" "
+            .ToList();
+        if (locales.Count == 0) return "";
+
+        string PathIn(string locale) =>
+            m.Counterparts?.TryGetValue(locale, out var link) == true ? link.Path : path;
+
+        return "<nav class=\"catalogue-languages\" aria-label=\"Catalogue language\"><span>Catalogue language</span>"
+            + Join(locales.Select(locale =>
+                $"<a href=\"{E(PathIn(locale))}?locale={locale}\" "
                     + $"lang=\"{locale}\"{(locale == m.Locale ? " aria-current=\"true\"" : "")}>"
                     + $"{E(Language(locale))}</a>"))
             + "</nav>";
+    }
+
+    /// <summary>Links a catalogue page to the same page in every language the release proves it has.</summary>
+    /// <param name="m">The model the page reads.</param>
+    /// <param name="origin">The site's own address.</param>
+    /// <returns>The alternate links; none for a page known in one language only.</returns>
+    private static string CatalogueAlternates(Model m, string origin)
+    {
+        var pages = (m.Counterparts ?? new Dictionary<string, CataloguePageLink>())
+            .Where(page => page.Value.IsSamePage)
+            .ToList();
+        if (pages.Count < 2) return "";
+
+        return Join(pages.Select(page =>
+            $"<link rel=\"alternate\" hreflang=\"{page.Key}\" "
+                + $"href=\"{E(origin + CatalogueLocaleUrl(page.Value.Path, page.Key))}\">"));
+    }
+
+    /// <summary>Renders the page every catalogue route answers while the release cannot be read.</summary>
+    private static string CatalogueUnavailable(Model m)
+    {
+        const string Heading = "The catalogue is unavailable right now";
+        const string Advice = "Please try again in a minute.";
+        var html = Start(m, "catalogue", Heading, Advice, "/catalogue/", isIndexable: false)
+            + $"<main id=\"main\" class=\"section narrow\"><p class=\"eyebrow\">Ocharo Catalogue</p><h1>{Heading}."
+            + $"</h1><p class=\"deck\">{Advice}</p><a class=\"button\" href=\"/\">Explore Ocharo Blog →</a></main>"
+            + End(m, "catalogue");
+        return LocalizeCatalogueLinks(html, m.Locale);
+    }
 
     private static string Catalogue(Model m, IReadOnlyDictionary<string, string> query)
     {

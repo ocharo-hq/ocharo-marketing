@@ -11,7 +11,6 @@ public sealed class PublicNotFoundTests
     [InlineData("/nope")]
     [InlineData("/topics/missing/")]
     [InlineData("/journal/a/b")]
-    [InlineData("/atlas/missing/")]
     [InlineData("/uz/nope")]
     public async Task PublicMiss_ShouldReturn404WithTheSitesNotFoundPage_WhenNoPageMatches(string path)
     {
@@ -30,6 +29,43 @@ public sealed class PublicNotFoundTests
         html.Should().Contain("<h1>Page not found<span class=\"title-dot\">.</span></h1>");
         html.Should().Contain("<a class=\"filled-link\" href=\"/\">Blog home");
         html.Should().NotContain("rel=\"canonical\"");
+    }
+
+    [Theory]
+    [InlineData("/atlas/missing/", "atlas", "Ocharo Atlas")]
+    [InlineData("/atlas/textiles/missing/", "atlas", "Ocharo Atlas")]
+    [InlineData("/Atlas/missing/", "atlas", "Ocharo Atlas")]
+    [InlineData("/wear/guides/missing/", "wear", "Ocharo Wear")]
+    [InlineData("/wear/missing.png", "wear", "Ocharo Wear")]
+    [InlineData("/catalogue/missing/", "catalogue", "Ocharo Catalogue")]
+    [InlineData("/catalogue/pieces/missing/?locale=uz", "catalogue", "Ocharo Catalogue")]
+    public async Task AppMiss_ShouldReturn404WithTheAppsOwnPage_WhenNoPageMatches(string path, string app, string name)
+    {
+        await using var harness = new BlogHarness();
+        using var client = harness.Anonymous();
+
+        using var response = await client.GetAsync(path);
+        var html = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("text/html");
+        html.Should().Contain($"<body class=\"publication {app}\">").And.Contain("<h1>Page not found.</h1>");
+        html.Should().Contain($"Go to {name} →</a>").And.Contain($"<title>Page not found — {name}</title>");
+        html.Should().Contain("<meta name=\"robots\" content=\"noindex,nofollow\">");
+        html.Should().NotContain("rel=\"canonical\"").And.NotContain("site-header");
+        if (path.Contains("locale=uz")) html.Should().Contain("href=\"/catalogue/?locale=uz\"");
+    }
+
+    [Fact]
+    public async Task AppPreviewMiss_ShouldKeepItsOwnAnswer_WhenNoPageMatches()
+    {
+        await using var harness = new BlogHarness();
+        using var client = harness.Client();
+
+        using var response = await client.GetAsync("/preview/apps/atlas/missing/");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
     }
 
     [Fact]

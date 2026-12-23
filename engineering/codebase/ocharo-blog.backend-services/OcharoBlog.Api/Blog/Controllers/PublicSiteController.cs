@@ -14,6 +14,7 @@ namespace OcharoBlog.Api.Blog.Controllers;
 public sealed class PublicSiteController(ISender sender) : ControllerBase
 {
     [HttpGet("/")]
+    [HttpHead("/")]
     public Task<IActionResult> Home(CancellationToken ct)
     {
         return PageAsync(ct);
@@ -24,12 +25,17 @@ public sealed class PublicSiteController(ISender sender) : ControllerBase
     [HttpGet("/{language:regex(^(uz|ru)$)}/journal")]
     [HttpGet("/{language:regex(^(uz|ru)$)}/journal/{slug}")]
     [HttpGet("/{language:regex(^(uz|ru)$)}/topics/{key}")]
+    [HttpHead("/{language:regex(^(uz|ru)$)}")]
+    [HttpHead("/{language:regex(^(uz|ru)$)}/journal")]
+    [HttpHead("/{language:regex(^(uz|ru)$)}/journal/{slug}")]
+    [HttpHead("/{language:regex(^(uz|ru)$)}/topics/{key}")]
     public Task<IActionResult> Edition(CancellationToken ct)
     {
         return PageAsync(ct, directory: true);
     }
 
     [HttpGet("/{language:regex(^(uz|ru)$)}/feed.xml")]
+    [HttpHead("/{language:regex(^(uz|ru)$)}/feed.xml")]
     public Task<IActionResult> EditionFeed(CancellationToken ct)
     {
         return PageAsync(ct);
@@ -39,6 +45,9 @@ public sealed class PublicSiteController(ISender sender) : ControllerBase
     [HttpGet("/journal")]
     [HttpGet("/journal/{slug}")]
     [HttpGet("/topics/{key}")]
+    [HttpHead("/journal")]
+    [HttpHead("/journal/{slug}")]
+    [HttpHead("/topics/{key}")]
     public Task<IActionResult> Directory(CancellationToken ct)
     {
         return PageAsync(ct, directory: true);
@@ -49,6 +58,11 @@ public sealed class PublicSiteController(ISender sender) : ControllerBase
     [HttpGet("/robots.txt")]
     [HttpGet("/site.css")]
     [HttpGet("/boot-splash.css")]
+    [HttpHead("/feed.xml")]
+    [HttpHead("/sitemap.xml")]
+    [HttpHead("/robots.txt")]
+    [HttpHead("/site.css")]
+    [HttpHead("/boot-splash.css")]
     public Task<IActionResult> Resource(CancellationToken ct)
     {
         return PageAsync(ct);
@@ -69,14 +83,13 @@ public sealed class PublicSiteController(ISender sender) : ControllerBase
     private async Task<IActionResult> PageAsync(CancellationToken ct, bool directory = false)
     {
         var path = Request.Path.Value ?? "/";
+        // A header holds the encoded path only: Kestrel refuses the decoded one outside ASCII.
         if (directory && !path.EndsWith('/'))
-            return RedirectPermanent(path + "/" + Request.QueryString);
+            return RedirectPermanent(Request.Path.ToUriComponent() + "/" + Request.QueryString);
         var result = await sender.SendAsync(new SitePageGetQuery { Path = path }, ct);
 
-        return await result.Match<Task<IActionResult>>(
-            ok => ok.Data.Page is { } page
-                ? Task.FromResult<IActionResult>(Content(page.Content, page.ContentType))
-                : this.NotFoundPageAsync(sender, path, ct),
-            fail => Task.FromResult<IActionResult>(this.ToProblem(fail.Error)));
+        return result.Match<IActionResult>(
+            ok => this.Answer(ok.Data),
+            fail => this.ToProblem(fail.Error));
     }
 }

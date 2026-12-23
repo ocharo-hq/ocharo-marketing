@@ -13,6 +13,8 @@ public sealed partial class PublicationSiteService
         (model.Edition is { } legacy ? new[] { legacy } : [])
             .Concat((model.Catalogues ?? []).Where(item => item.Pdf is not null).Select(item => item.Pdf!))
             .DistinctBy(edition => edition.Id);
+    private static CatalogueProduct? FindPiece(IReadOnlyList<CatalogueProduct> pieces, string slug) =>
+        pieces.FirstOrDefault(piece => (piece.Slug ?? piece.Id) == Uri.UnescapeDataString(slug));
     private static CatalogueEdition? FindEdition(Model model, string id) =>
         Editions(model).FirstOrDefault(edition => edition.Id == id);
 
@@ -60,7 +62,7 @@ public sealed partial class PublicationSiteService
         var image =
             firstProduct is null
                 ? collection.Pdf?.Pages.FirstOrDefault()?.ImageUrl
-                : SelectedImages(firstProduct, collection.Web!)[0].Url;
+                : SelectedImages(firstProduct, collection.Web!)[0] is var lead ? lead.PreviewUrl ?? lead.Url : null;
         var cover =
             image is null ? $"<div class=\"collection-title-cover\" {ContentLanguage(m)}>{E(collection.Title)}</div>"
             : $"<img src=\"{E(image)}\" alt=\"{E(firstProduct?.ImageAlt ?? collection.Title)}\" loading=\"lazy\">";
@@ -147,16 +149,7 @@ public sealed partial class PublicationSiteService
         web?.Copy?.GetValueOrDefault(key) ?? fallback;
     private static IReadOnlyList<CatalogueImage> SelectedImages(CatalogueProduct product, CatalogueWeb web)
     {
-        var images = product.Images is { Count: > 0 } ? product.Images : product.ImageUrl is { } image
-            ? new[]
-            {
-                new CatalogueImage(
-                    image,
-                    product.ImageAlt ?? product.Name,
-                    product.ImageKind,
-                    product.ImageCredit,
-                    product.ImageRights)
-            } : [];
+        var images = Photographs(product);
         // Explicit empty selections stay empty; no accidental fallback into another media group.
         if (web.ProductMedia is { } selected)
             return (selected.GetValueOrDefault(product.Id) ?? [])
@@ -206,7 +199,8 @@ public sealed partial class PublicationSiteService
             : Join(images.Take(layout == "grid" ? 1 : layout == "collage" ? 6 : 3)
                 .Select(item =>
                     $"<figure class=\"web-product-photo\"><a href=\"{ProductPath(product)}\"><img "
-                        + $"src=\"{E(item.Url)}\" alt=\"{E(item.Alt)}\" loading=\"lazy\"></a>"
+                        + $"src=\"{E(item.PreviewUrl ?? item.Url)}\" alt=\"{E(item.Alt)}\"{Size(item)} "
+                        + $"loading=\"lazy\"></a>"
                         + $"{(item.Kind is "visualization" or "creative-visualization"
                             || !string.IsNullOrWhiteSpace(item.Credit)
                             ? $"<figcaption>"

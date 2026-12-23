@@ -3,6 +3,7 @@ using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Domain.Blog;
+using OcharoBlog.Domain.Blog.Constants;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 
 namespace OcharoBlog.Application.Blog.Services;
@@ -18,12 +19,26 @@ public sealed partial class TopicService(IBlogRepository repository)
             .ToList();
     }
 
-    public async Task<Result<TopicDocument>> SaveAsync(TopicDocument topic, CancellationToken ct)
+    /// <summary>Returns every topic in reading order with the revision a save sends back.</summary>
+    public async Task<IReadOnlyList<TopicModel>> GetAllAsync(CancellationToken ct)
     {
-        if (!Key().IsMatch(topic.Key) || topic.Key.Length > 40)
-            return Result<TopicDocument>.Fail(BlogErrors.Invalid("Topic key must be a short lowercase slug."));
+        return (await repository.GetTopicsAsync(ct)).OrderBy(t => t.SortOrder).Select(ToModel).ToList();
+    }
+
+    /// <summary>Creates a topic (revision 0) or replaces the revision the editor read.</summary>
+    public async Task<Result<TopicModel>> SaveAsync(
+        TopicDocument topic,
+        int? expectedRevision,
+        CancellationToken ct)
+    {
+        if (!Key().IsMatch(topic.Key) || topic.Key.Length > KeyBounds.TopicKeyMaxLength)
+            return Result<TopicModel>.Fail(BlogErrors.Invalid("Topic key must be a short lowercase slug."));
+        if (topic.Texts().FindRefusal() is { } unreadable) return Result<TopicModel>.Fail(unreadable);
         if (string.IsNullOrWhiteSpace(topic.Name) || string.IsNullOrWhiteSpace(topic.Short))
-            return Result<TopicDocument>.Fail(BlogErrors.Invalid("A topic needs a name and a short label."));
+            return Result<TopicModel>.Fail(BlogErrors.Invalid("A topic needs a name and a short label."));
+        if (expectedRevision is not { } expected)
+            return Result<TopicModel>.Fail(
+                BlogErrors.Invalid("Send the revision you edited (expectedRevision, 0 for a new topic)."));
         var translations = topic.Translations?
             .Where(t => t.Key is "uz" or "ru" && !string.IsNullOrWhiteSpace(t.Value.Name))
             .ToDictionary(t => t.Key, t => Translation(t.Value));
@@ -40,17 +55,26 @@ public sealed partial class TopicService(IBlogRepository repository)
             SortOrder = normalized.SortOrder,
             Json = BlogJson.Write(normalized),
         };
-        await repository.SaveTopicAsync(record, ct);
-        return Result<TopicDocument>.Ok(normalized);
+        return (await repository.SaveTopicAsync(record, ct, expected)).Map(ToModel);
     }
 
-    /// <summary>Deletes a topic no story uses; returns its key.</summary>
-    public async Task<Result<string>> DeleteAsync(string key, CancellationToken ct)
+    /// <summary>Deletes a topic that only archived stories may still name; returns its key.</summary>
+    public Task<Result<string>> DeleteAsync(string key, CancellationToken ct)
     {
-        if ((await repository.GetArticlesAsync(ct)).Any(a => a.Topic == key))
-            return Result<string>.Fail(BlogErrors.Conflict("Move or archive the stories in this topic first."));
-        await repository.DeleteTopicAsync(key, ct);
-        return Result<string>.Ok(key);
+        return repository.DeleteTopicAsync(key, ct);
+    }
+
+    private static TopicModel ToModel(TopicRecord record)
+    {
+        var topic = BlogJson.Read<TopicDocument>(record.Json);
+        return new TopicModel(
+            topic.Key,
+            topic.Name,
+            topic.Short,
+            topic.Description,
+            topic.SortOrder,
+            topic.Translations,
+            record.Revision);
     }
 
     private static TopicText Translation(TopicText text)
@@ -72,9 +96,7 @@ public sealed class SiteSettingsService(IBlogRepository repository)
     public async Task<SettingsEnvelope> GetAsync(CancellationToken ct)
     {
         var record = await repository.FindSettingsAsync(ct);
-        return record is null
-            ? new SettingsEnvelope(new SiteSettings(), 0)
-            : new SettingsEnvelope(BlogJson.Read<SiteSettings>(record.Json), record.Revision);
+        return record is null ? new SettingsEnvelope(new SiteSettings(), 0) : ToEnvelope(record);
     }
 
     public async Task<Result<SettingsEnvelope>> SaveAsync(
@@ -82,6 +104,7 @@ public sealed class SiteSettingsService(IBlogRepository repository)
         int expectedRevision,
         CancellationToken ct)
     {
+        if (settings.Texts().FindRefusal() is { } unreadable) return Result<SettingsEnvelope>.Fail(unreadable);
         if (string.IsNullOrWhiteSpace(settings.Title))
             return Result<SettingsEnvelope>.Fail(BlogErrors.Invalid("The site needs a title."));
         if (settings.BaseUrl is { Length: > 0 } baseUrl
@@ -96,9 +119,36 @@ public sealed class SiteSettingsService(IBlogRepository repository)
         var normalized = settings with
         {
             BaseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl) ? null : settings.BaseUrl.TrimEnd('/'),
+            LogoSha256 = Trimmed(settings.LogoSha256),
+            HeroSha256 = Trimmed(settings.HeroSha256),
+            BandSha256 = Trimmed(settings.BandSha256),
+            FeaturedSlug = Trimmed(settings.FeaturedSlug),
         };
+        (string? Sha256, string Name)[] images =
+        [
+            (normalized.LogoSha256, "logo"),
+            (normalized.HeroSha256, "hero image"),
+            (normalized.BandSha256, "band image"),
+        ];
+        var missing = await repository.GetMissingMediaAsync(images.Select(i => i.Sha256).OfType<string>().ToList(), ct);
+        foreach (var (sha256, name) in images)
+        {
+            if (sha256 is not null && missing.Contains(sha256))
+                return Result<SettingsEnvelope>.Fail(BlogErrors.Invalid($"Upload the {name} before using it."));
+        }
+
         var record = new SiteSettingsRecord { Id = SettingsId, Json = BlogJson.Write(normalized) };
         var saved = await repository.SaveSettingsAsync(record, expectedRevision, ct);
-        return saved.Map(stored => new SettingsEnvelope(normalized, stored.Revision));
+        return saved.Map(ToEnvelope);
+    }
+
+    private static SettingsEnvelope ToEnvelope(SiteSettingsRecord stored)
+    {
+        return new SettingsEnvelope(BlogJson.Read<SiteSettings>(stored.Json), stored.Revision);
+    }
+
+    private static string? Trimmed(string? text)
+    {
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 }

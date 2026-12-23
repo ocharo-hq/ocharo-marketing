@@ -2,46 +2,29 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
+using OcharoBlog.Application.Blog.Models;
 
 namespace OcharoBlog.Api.Blog;
 
 /// <summary>Retains the public failure contract at the Marketing enquiry relay boundary.</summary>
 internal static class InquiryProblemRelay
 {
-    private const int MaximumProblemBytes = 65_536;
-
-    internal static async Task<ProblemDetails> ReadAsync(
-        HttpResponseMessage upstream,
-        HttpContext context,
-        CancellationToken ct)
+    internal static ProblemDetails Read(InquiryReply upstream, HttpContext context)
     {
-        var status = (int)upstream.StatusCode;
+        var status = upstream.StatusCode;
         if (status is < 400 or > 599) status = 503;
         var problem = new ProblemDetails
         {
             Status = status, Type = "about:blank", Title = ReasonPhrases.GetReasonPhrase(status),
-            Detail = status >= 500
-                ? "We could not confirm delivery. Your enquiry may already be saved. Keep your details unchanged "
-                    + "and retry to recover the same reference."
-                : "The enquiry could not be accepted. Review the supplied details and try again.",
+            Detail = DefaultDetail(status),
             Instance = context.Request.Path.HasValue ? context.Request.Path.Value : "/api/public/inquiries",
         };
         CopyHeaders(upstream, context.Response);
-        var mediaType = upstream.Content.Headers.ContentType?.MediaType;
-        if (mediaType is not ("application/problem+json" or "application/json")) return problem;
+        if (upstream.MediaType is not ("application/problem+json" or "application/json") || upstream.Body is null)
+            return problem;
         try
         {
-            await using var stream = await upstream.Content.ReadAsStreamAsync(ct);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[4096];
-            while (buffer.Length <= MaximumProblemBytes)
-            {
-                var count = await stream.ReadAsync(chunk, ct);
-                if (count == 0) break;
-                buffer.Write(chunk, 0, count);
-            }
-            if (buffer.Length > MaximumProblemBytes) return problem;
-            using var document = JsonDocument.Parse(buffer.ToArray());
+            using var document = JsonDocument.Parse(upstream.Body);
             var body = document.RootElement;
             if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("status", out var declared)
                 || declared.ValueKind != JsonValueKind.Number
@@ -74,6 +57,17 @@ internal static class InquiryProblemRelay
         catch (JsonException) { return problem; }
     }
 
+    /// <summary>Returns what the visitor can do about a refusal that states no reason of its own.</summary>
+    private static string DefaultDetail(int status) => status switch
+    {
+        >= 500 => "We could not confirm delivery. Your enquiry may already be saved. Keep your details unchanged "
+            + "and retry to recover the same reference.",
+        StatusCodes.Status429TooManyRequests =>
+            "Too many enquiries are arriving. Your details are fine: wait a minute, then send again.",
+        StatusCodes.Status413PayloadTooLarge => "The enquiry is too long. Shorten the message, then send again.",
+        _ => "The enquiry could not be accepted. Review the supplied details and try again.",
+    };
+
     private static string? Text(JsonElement body, string key, int maximum)
     {
         if (!body.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.String) return null;
@@ -101,20 +95,16 @@ internal static class InquiryProblemRelay
         return errors;
     }
 
-    private static void CopyHeaders(HttpResponseMessage upstream, HttpResponse response)
+    private static void CopyHeaders(InquiryReply upstream, HttpResponse response)
     {
-        if (upstream.Headers.TryGetValues("Retry-After", out var retries))
-            foreach (var retry in retries.Take(1))
-                if (RetryConditionHeaderValue.TryParse(retry, out var parsed))
-                    response.Headers.RetryAfter = parsed.ToString();
-        if (upstream.Headers.TryGetValues("WWW-Authenticate", out var challenges))
-            foreach (var challenge in challenges.Take(8))
-                if (challenge.Length <= 2048 && !challenge.Any(char.IsControl)
-                    && AuthenticationHeaderValue.TryParse(challenge, out var parsed))
-                    response.Headers.Append("WWW-Authenticate", parsed.ToString());
-        var values = upstream.Headers.TryGetValues("Allow", out var allowed) ? allowed
-            : upstream.Content.Headers.TryGetValues("Allow", out allowed) ? allowed : [];
-        var methods = values.SelectMany(value => value.Split(',')).Select(value => value.Trim()).Take(32)
+        if (upstream.RetryAfter is { } retry && RetryConditionHeaderValue.TryParse(retry, out var after))
+            response.Headers.RetryAfter = after.ToString();
+        foreach (var challenge in upstream.Challenges.Take(8))
+            if (challenge.Length <= 2048 && !challenge.Any(char.IsControl)
+                && AuthenticationHeaderValue.TryParse(challenge, out var parsed))
+                response.Headers.Append("WWW-Authenticate", parsed.ToString());
+        var methods = upstream.AllowedMethods.SelectMany(value => value.Split(',')).Select(value => value.Trim())
+            .Take(32)
             .Where(value =>
                 value.Length is > 0 and <= 32 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'));
         var allow = string.Join(", ", methods);

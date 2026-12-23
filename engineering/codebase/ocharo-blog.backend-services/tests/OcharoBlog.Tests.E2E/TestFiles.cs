@@ -24,7 +24,15 @@ public sealed class TestFiles : IFileUploadsBroker, IFileStoreBroker, IFileRefer
     private readonly ConcurrentDictionary<FileId, ConcurrentBag<FileReference>> references = new();
     private readonly ConcurrentDictionary<FileId, byte[]> contents = new();
 
+    private readonly ConcurrentQueue<IReadOnlyList<string>?> presets = new();
+
     public int Uploads { get; private set; }
+
+    /// <summary>Gets the variant sizes each stored upload asked for.</summary>
+    public IReadOnlyCollection<IReadOnlyList<string>?> AskedPresets => presets.ToArray();
+
+    /// <summary>Gets or sets whether Files makes smaller copies of the images it takes.</summary>
+    public bool MakesVariants { get; set; } = true;
 
     public int Reads { get; private set; }
 
@@ -86,6 +94,7 @@ public sealed class TestFiles : IFileUploadsBroker, IFileStoreBroker, IFileRefer
         files[file.Id] = file;
         contents[file.Id] = buffer.ToArray();
         Uploads++;
+        presets.Enqueue(spec.VariantPresets);
         if (spec.IdempotencyKey is { } idempotency)
             keys[idempotency] = file.Id;
         return Result<FileModel>.Ok(file);
@@ -170,7 +179,7 @@ public sealed class TestFiles : IFileUploadsBroker, IFileStoreBroker, IFileRefer
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    private static FileModel NewModel(byte[] bytes, string name, string? appId, string contentType) => new()
+    private FileModel NewModel(byte[] bytes, string name, string? appId, string contentType) => new()
     {
         Id = FileId.New(),
         TenantId = "ocharo",
@@ -180,6 +189,9 @@ public sealed class TestFiles : IFileUploadsBroker, IFileStoreBroker, IFileRefer
         Kind = contentType.StartsWith("image/", StringComparison.Ordinal) ? FileKind.Image : FileKind.Document,
         Size = bytes.LongLength,
         Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+        Variants = MakesVariants && contentType.StartsWith("image/", StringComparison.Ordinal)
+            ? [new FileVariantModel { Width = 480, Height = 720, ContentType = "image/webp", Size = 1 }]
+            : [],
         Visibility = FileVisibility.Private,
         State = FileState.Ready,
         CreatedAtUtc = DateTimeOffset.UtcNow,

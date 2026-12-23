@@ -61,8 +61,8 @@ public sealed class FilesMediaTests : IAsyncDisposable
         var stored = (await Get<IMediaStore>(host).StoreAsync(bytes, "cover.png", default)).ValueOrThrow();
         var again = (await Get<IMediaStore>(host).StoreAsync(bytes, "cover-again.png", default)).ValueOrThrow();
         var file = files.Model(stored.FileId!);
-        var original = await Get<IMediaStore>(host).OpenAsync(sha, false, default);
-        var preview = await Get<IMediaStore>(host).OpenAsync(sha, true, default);
+        var original = await Get<IMediaStore>(host).OpenAsync(sha, null, default);
+        var preview = await Get<IMediaStore>(host).OpenAsync(sha, 1400, default);
 
         Get<IMediaStore>(host).Should().BeOfType<FilesMediaStore>();
         files.Uploads.Should().Be(1);
@@ -73,7 +73,7 @@ public sealed class FilesMediaTests : IAsyncDisposable
         stored.FileName.Should().Be("cover.png");
         stored.Width.Should().Be(40);
         stored.Height.Should().Be(60);
-        MediaPreview.Exists(stored).Should().BeTrue();
+        files.AskedPresets.Should().ContainSingle().Which.Should().Equal("s2", "s4", "s5");
         stored.PreviewPath.Should().BeNull();
         (original?.Location).Should().Be(TestFiles.Link(file.Id, null));
         (original?.ContentType).Should().Be("image/png");
@@ -177,14 +177,14 @@ public sealed class FilesMediaTests : IAsyncDisposable
         var sha = Sha(bytes);
         (await Get<MediaStore>(host).StoreAsync(bytes, "legacy.png", default)).ValueOrThrow();
 
-        var local = await Get<IMediaStore>(host).OpenAsync(sha, false, default);
+        var local = await Get<IMediaStore>(host).OpenAsync(sha, null, default);
         using var served = await owner.GetAsync($"/media/{sha}");
         await Get<FilesMediaBackfill>(host).RunAsync(default);
         var unmoved = await Get<IBlogRepository>(host).FindMediaAsync(sha, default);
         var moved = files.Add(bytes, "editorial", new FileReference("editorial.media", sha));
         await Get<FilesMediaBackfill>(host).RunAsync(default);
         var filled = await Get<IBlogRepository>(host).FindMediaAsync(sha, default);
-        var linked = await Get<IMediaStore>(host).OpenAsync(sha, true, default);
+        var linked = await Get<IMediaStore>(host).OpenAsync(sha, 1400, default);
 
         (local?.Content).Should().NotBeNull();
         await using (local!.Content)
@@ -295,8 +295,7 @@ public sealed class FilesMediaTests : IAsyncDisposable
         files.ReferencesOf(brandFile.Id).Should().Contain(new FileReference("editorial.media", sha));
         preview.StatusCode.Should().Be(HttpStatusCode.Redirect);
         preview.Headers.Location.Should().Be(TestFiles.Link(brandFile.Id, 1400));
-        original.StatusCode.Should().Be(HttpStatusCode.Redirect);
-        original.Headers.Location.Should().Be(TestFiles.Link(brandFile.Id, null));
+        original.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

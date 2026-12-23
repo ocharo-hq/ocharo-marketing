@@ -1,21 +1,35 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using OcharoBlog.Application.Blog.Errors;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Domain.Blog;
+using OcharoBlog.Domain.Blog.Constants;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 using DetailResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<OcharoBlog.Application.Blog.Models.ArticleDetail>;
 using DocumentResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<OcharoBlog.Domain.Blog.ArticleDocument>;
+using LinksResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<(
+    System.Collections.Generic.IReadOnlyList<string> Related,
+    System.Collections.Generic.IReadOnlyList<string> Textiles)>;
 using TagsResult = WoD.Sdk.Beta.Be.Foundation.Results.Result<System.Collections.Generic.IReadOnlyList<string>>;
 
 namespace OcharoBlog.Application.Blog.Services;
 
 /// <summary>Story commands and queries: validation, revision-checked saves, publishing lifecycle and history. Each
 /// refusal is the first check that fails, in the order the editor's input is read.</summary>
-public sealed partial class ArticleService(IBlogRepository repository, TimeProvider time)
+public sealed partial class ArticleService(
+    IBlogRepository repository,
+    TimeProvider time,
+    ILogger<ArticleService> logger)
 {
+    /// <summary>Holds the most due stories one query of a scheduled pass reads.</summary>
+    private const int DueBatchSize = 50;
+
+    /// <summary>Holds the refusal of an edition no public page would show.</summary>
+    private const string EnglishOnly = "Atlas and Wear have English pages only. Keep this story in English.";
+
     public async Task<IReadOnlyList<ArticleSummary>> ListAsync(
         string? status,
         string? topic,
@@ -107,6 +121,8 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
     {
         return TransitionAsync(id, expectedRevision, d =>
         {
+            if (d.Status == ArticleStatus.Published)
+                return Change.Fail(BlogErrors.Invalid("The story is live. Return it to draft before scheduling it."));
             if (publishAt <= time.GetUtcNow().AddMinutes(1))
                 return Change.Fail(BlogErrors.Invalid("Choose a publication time at least a minute from now."));
             if (EnsurePublishable(d) is Result.Failure refused)
@@ -136,48 +152,31 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
     }
 
     /// <summary>Publishes every scheduled story whose time has come; returns the slugs published.</summary>
-    /// <remarks>The periodic job reads failures as exceptions: a scheduled story that can no longer go live, or one
-    /// deleted meanwhile, ends the pass as before; a story edited concurrently waits for the next pass, which re-reads
-    /// the current revision.</remarks>
+    /// <remarks>A story that cannot go live stays scheduled for the next pass and holds back no other.</remarks>
     public async Task<IReadOnlyList<string>> PublishDueAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var published = new List<string>();
-        var due = (await repository.GetArticlesAsync(ct))
-            .Where(r => r.Status == ArticleStatus.Scheduled && r.PublishAt <= now);
-        foreach (var record in due)
+        var left = new List<Guid>();
+        while (true)
         {
-            var document = BlogJson.Read<ArticleDocument>(record.Json);
-            EnsurePublishable(document).ThrowIfFailure();
-            var next = document with
+            var due = await repository.GetDueArticlesAsync(now, left, DueBatchSize, ct);
+            foreach (var record in due)
             {
-                Status = ArticleStatus.Published,
-                PublishAt = null,
-                PublishedAt = document.PublishedAt ?? document.PublishAt ?? now,
-            };
-            var saved = await repository.UpdateArticleAsync(
-                ToRecord(record.Id, next, record.Revision + 1, record.CreatedAt, now),
-                record.Revision,
-                "Published on schedule",
-                ct);
-            if (saved is Result<ArticleRecord>.Failure { Error.Type: AppErrorType.Conflict })
-                continue;
-            saved.ValueOrThrow();
-            published.Add(document.Slug);
-        }
+                if (await PublishDueAsync(record, now, ct) is { } slug) published.Add(slug);
+                else left.Add(record.Id);
+            }
 
-        return published;
+            if (due.Count < DueBatchSize) return published;
+        }
     }
 
     public async Task<Result<IReadOnlyList<RevisionSummary>>> RevisionsAsync(Guid id, CancellationToken ct)
     {
-        if (await repository.FindArticleAsync(id, ct) is null)
-            return Result<IReadOnlyList<RevisionSummary>>.Fail(BlogErrors.NotFound("Story"));
-        var revisions = (await repository.GetRevisionsAsync(id, ct))
-            .OrderByDescending(r => r.Revision)
-            .Select(r => new RevisionSummary(r.Revision, r.SavedAt, r.Summary))
-            .ToList();
-        return Result<IReadOnlyList<RevisionSummary>>.Ok(revisions);
+        var revisions = await repository.GetRevisionSummariesAsync(id, ct);
+        return revisions.Count == 0 && await repository.FindArticleAsync(id, ct) is null
+            ? Result<IReadOnlyList<RevisionSummary>>.Fail(BlogErrors.NotFound("Story"))
+            : Result<IReadOnlyList<RevisionSummary>>.Ok(revisions);
     }
 
     public async Task<DetailResult> RestoreAsync(
@@ -193,13 +192,28 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         var current = BlogJson.Read<ArticleDocument>(record.Json);
         var restored = BlogJson.Read<ArticleDocument>(snapshot.Json) with
         {
-            // Restoring content never silently changes what is live.
+            // Restoring content never silently changes what is live, nor which stories are one in other languages.
             Status = current.Status,
             PublishAt = current.PublishAt,
             PublishedAt = current.PublishedAt,
+            TranslationKey = current.TranslationKey,
         };
-        if (await SlugTakenAsync(restored.Slug, id, ct))
+        if (await IsSlugTakenAsync(restored.Slug, id, ct))
             return DetailResult.Fail(BlogErrors.Conflict($"Another story now uses '{restored.Slug}'."));
+        if (!HasPublicPage(restored.Publication, restored.Language))
+            return DetailResult.Fail(BlogErrors.Invalid(EnglishOnly));
+        if (!await repository.HasTopicAsync(restored.Topic, ct))
+            return DetailResult.Fail(UnknownTopic(restored.Topic));
+        var checkedLinks = await LinksAsync(
+            id,
+            restored.Slug,
+            restored.RelatedSlugs,
+            restored.TextileSlugs,
+            restored.Cover?.MediaSha256,
+            ct);
+        if (checkedLinks.IsFailure(out var error, out var links))
+            return DetailResult.Fail(error);
+        restored = restored with { RelatedSlugs = links.Related, TextileSlugs = links.Textiles };
         if (restored.Status is ArticleStatus.Published or ArticleStatus.Scheduled
             && EnsurePublishable(restored) is Result.Failure refused)
             return DetailResult.Fail(refused.Error);
@@ -224,31 +238,23 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         var source = BlogJson.Read<ArticleDocument>(record.Json);
         if (source.Language == language)
             return DetailResult.Fail(BlogErrors.Invalid("The story is already in that language."));
-        var key = source.TranslationKey ?? source.Slug;
-        var siblings = (await repository.GetArticlesAsync(ct))
-            .Select(r => BlogJson.Read<ArticleDocument>(r.Json))
-            .ToList();
-        if (siblings.Any(s => (s.TranslationKey ?? s.Slug) == key
-            && s.Language == language
-            && s.Status != ArticleStatus.Archived))
+        if (!HasPublicPage(source.Publication, language))
+            return DetailResult.Fail(BlogErrors.Invalid(EnglishOnly));
+        if (!await repository.HasTopicAsync(source.Topic, ct))
+            return DetailResult.Fail(UnknownTopic(source.Topic));
+        var key = source.TranslationKey ?? await GroupKeyAsync(source.Slug, ct);
+        if (await repository.HasEditionAsync(key, language, ct))
             return DetailResult.Fail(BlogErrors.Conflict("An edition in that language already exists."));
-        var slug = $"{source.Slug}-{language}";
-        for (var n = 2; siblings.Any(s => s.Slug == slug); n++)
-            slug = $"{source.Slug}-{language}-{n}";
         var now = time.GetUtcNow();
-        if (source.TranslationKey is null)
-        {
-            var linked = await repository.UpdateArticleAsync(
+        var linked = source.TranslationKey is null
+            ? new ArticleUpdateModel(
                 ToRecord(id, source with { TranslationKey = key }, record.Revision + 1, record.CreatedAt, now),
                 record.Revision,
-                $"Linked translation group '{key}'",
-                ct);
-            if (linked.IsFailure(out var error, out _))
-                return DetailResult.Fail(error);
-        }
+                $"Linked translation group '{key}'")
+            : null;
         var edition = source with
         {
-            Slug = slug,
+            Slug = await EditionSlugAsync(source.Slug, language, ct),
             Language = language,
             Status = ArticleStatus.Draft,
             PublishAt = null,
@@ -256,17 +262,18 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             RelatedSlugs = [],
             TranslationKey = key,
         };
-        var created = ToRecord(Guid.NewGuid(), edition, 1, now, now);
-        var inserted = await repository.InsertArticleAsync(
-            created,
+        var inserted = await repository.InsertEditionAsync(
+            ToRecord(Guid.NewGuid(), edition, 1, now, now),
             $"Translation draft ({source.Language} → {language})",
+            linked,
             ct);
-        return inserted.Match(_ => DetailResult.Ok(Detail(created)), DetailResult.Fail);
+        return inserted.Match(DetailOk, DetailResult.Fail);
     }
 
     /// <summary>Tells why a story cannot go live, as one message; succeeds when it is publishable.</summary>
     public static Result EnsurePublishable(ArticleDocument d)
     {
+        if (!HasPublicPage(d.Publication, d.Language)) return Result.Fail(BlogErrors.Invalid(EnglishOnly));
         var missing = new List<string>();
         if (string.IsNullOrWhiteSpace(d.Excerpt)) missing.Add("excerpt");
         if (string.IsNullOrWhiteSpace(d.Intro)) missing.Add("introduction");
@@ -305,6 +312,12 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         return Math.Max(1, (int)Math.Ceiling(words / 200.0));
     }
 
+    /// <summary>Tells whether a publication has pages in a language: Atlas and Wear route English only.</summary>
+    private static bool HasPublicPage(string publication, string language)
+    {
+        return publication == "blog" || language == "en";
+    }
+
     private static bool HasObjectIdentity(TextileDetails? textile)
     {
         return textile is not null
@@ -327,14 +340,56 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         if (record.Revision != expectedRevision)
             return DetailResult.Fail(
                 BlogErrors.Conflict($"The story changed (now revision {record.Revision}). Reload first."));
-        if (change(BlogJson.Read<ArticleDocument>(record.Json)).IsFailure(out var error, out var changed))
+        var current = BlogJson.Read<ArticleDocument>(record.Json);
+        if (change(current).IsFailure(out var error, out var changed))
             return DetailResult.Fail(error);
+        // Archived stories do not hold their topic, so it may be gone when one comes back.
+        if (current.Status == ArticleStatus.Archived
+            && changed.Next.Status != ArticleStatus.Archived
+            && !await repository.HasTopicAsync(current.Topic, ct))
+            return DetailResult.Fail(
+                BlogErrors.Invalid($"The topic '{current.Topic}' was deleted. Choose another topic first."));
         var saved = await repository.UpdateArticleAsync(
             ToRecord(id, changed.Next, expectedRevision + 1, record.CreatedAt, time.GetUtcNow()),
             expectedRevision,
             changed.Summary,
             ct);
         return saved.Match(DetailOk, DetailResult.Fail);
+    }
+
+    /// <summary>Publishes one due story; returns its slug, or none when it stays scheduled.</summary>
+    private async Task<string?> PublishDueAsync(ArticleRecord record, DateTimeOffset now, CancellationToken ct)
+    {
+        try
+        {
+            var document = BlogJson.Read<ArticleDocument>(record.Json);
+            if (EnsurePublishable(document) is Result.Failure refused)
+            {
+                LogDueArticleRefused(record.Id, refused.Error.Type);
+                return null;
+            }
+
+            var next = document with
+            {
+                Status = ArticleStatus.Published,
+                PublishAt = null,
+                PublishedAt = document.PublishedAt ?? document.PublishAt ?? now,
+            };
+            var saved = await repository.UpdateArticleAsync(
+                ToRecord(record.Id, next, record.Revision + 1, record.CreatedAt, now),
+                record.Revision,
+                "Published on schedule",
+                ct);
+            if (!saved.IsFailure(out var error, out _)) return document.Slug;
+            // An editor saved the story meanwhile; the next pass reads the revision they left.
+            if (error.Type != AppErrorType.Conflict) LogDueArticleRefused(record.Id, error.Type);
+            return null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogDueArticleFailed(exception, record.Id);
+            return null;
+        }
     }
 
     private async Task<DocumentResult> NormalizeAsync(
@@ -345,6 +400,8 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         DateTimeOffset? publishedAt,
         CancellationToken ct)
     {
+        // Before any query: PostgreSQL takes no NUL, even to look an address up.
+        if (input.Texts().FindRefusal() is { } unreadable) return DocumentResult.Fail(unreadable);
         if (!Publications.All.Contains(input.Publication))
             return Invalid("Publication must be blog, atlas or wear.");
         if (!Publications.Kinds.Contains(input.Kind))
@@ -354,24 +411,28 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         if (input.Publication == "wear" && input.Kind != "guide")
             return Invalid("Wear content must be a guide.");
         var slug = input.Slug.Trim();
-        if (!Slug().IsMatch(slug) || slug.Length > 90)
-            return Invalid("The address must be lowercase words joined by single hyphens (max 90).");
-        if (await SlugTakenAsync(slug, id, ct))
+        if (!Slug().IsMatch(slug) || slug.Length > KeyBounds.SlugMaxLength)
+            return Invalid(
+                $"The address must be lowercase words joined by single hyphens (max {KeyBounds.SlugMaxLength}).");
+        if (await IsSlugTakenAsync(slug, id, ct))
             return DocumentResult.Fail(BlogErrors.Conflict($"Another story already uses the address '{slug}'."));
-        var topics = (await repository.GetTopicsAsync(ct)).Select(t => t.Key).ToHashSet();
-        if (!topics.Contains(input.Topic))
-            return Invalid($"Unknown topic '{input.Topic}'.");
+        if (!await repository.HasTopicAsync(input.Topic, ct))
+            return DocumentResult.Fail(UnknownTopic(input.Topic));
         if (input.Language is not ("en" or "uz" or "ru"))
             return Invalid("Language must be en, uz or ru.");
+        if (!HasPublicPage(input.Publication, input.Language))
+            return Invalid(EnglishOnly);
 
         var sources = new List<ArticleSource>();
         foreach (var s in input.Sources)
         {
-            if (TooLong(s.Label, 300, out var label, out var error)) return DocumentResult.Fail(error);
+            if (TooLong(s.Label, ArticleSectionBounds.SourceLabelMaxLength, out var label, out var error))
+                return DocumentResult.Fail(error);
             if (label is null) return Invalid("Every source needs a label.");
             if (!Uri.TryCreate(s.Url?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
                 return Invalid($"Source '{label}' needs an https:// address.");
-            if (TooLong(s.Supports, 600, out var supports, out error)) return DocumentResult.Fail(error);
+            if (TooLong(s.Supports, ArticleSectionBounds.SourceSupportsMaxLength, out var supports, out error))
+                return DocumentResult.Fail(error);
             sources.Add(new ArticleSource(label, uri.ToString(), supports));
         }
 
@@ -383,26 +444,21 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             sections.Add(normalized);
         }
 
-        var related = input.RelatedSlugs
-            .Select(r => r.Trim())
-            .Where(r => r.Length > 0 && r != slug)
-            .Distinct()
-            .Take(3)
-            .ToList();
-        foreach (var r in related)
-        {
-            if (await repository.FindArticleBySlugAsync(r, ct) is null)
-                return Invalid($"Related story '{r}' does not exist.");
-        }
+        var checkedLinks = await LinksAsync(
+            id,
+            slug,
+            input.RelatedSlugs,
+            input.TextileSlugs,
+            input.Cover?.MediaSha256,
+            ct);
+        if (checkedLinks.IsFailure(out var refused, out var links)) return DocumentResult.Fail(refused);
 
         ArticleCover? cover = null;
         if (input.Cover is { } c)
         {
-            if (await repository.FindMediaAsync(c.MediaSha256, ct) is null)
-                return Invalid("Upload the cover image before using it.");
-            if (TooLong(c.Alt, 400, out var alt, out var error)
-                || TooLong(c.Caption, 400, out var caption, out error)
-                || TooLong(c.CardClass, 40, out var cardClass, out error))
+            if (TooLong(c.Alt, ArticleImageBounds.AltMaxLength, out var alt, out var error)
+                || TooLong(c.Caption, ArticleImageBounds.CaptionMaxLength, out var caption, out error)
+                || TooLong(c.CardClass, ArticleImageBounds.CardClassMaxLength, out var cardClass, out error))
                 return DocumentResult.Fail(error);
             cover = new ArticleCover(c.MediaSha256, alt ?? "", caption ?? "", cardClass);
         }
@@ -424,23 +480,76 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             textile = checkedTextile;
         }
 
-        var textiles = input.TextileSlugs
-            .Select(x => x.Trim())
-            .Where(x => x.Length > 0 && x != slug)
-            .Distinct()
-            .Take(12)
-            .ToList();
-        foreach (var linked in textiles)
+        return Document(
+            input,
+            slug,
+            status,
+            publishAt,
+            publishedAt,
+            sections,
+            sources,
+            links.Related,
+            cover,
+            provenance,
+            textile,
+            links.Textiles);
+    }
+
+    /// <summary>Checks the stories and the cover a story names; returns its links by their current addresses.</summary>
+    /// <param name="id">The story's id; none while it is new.</param>
+    /// <param name="address">The story's own address, which it never links.</param>
+    /// <param name="related">The related stories' addresses.</param>
+    /// <param name="textiles">The linked Atlas objects' addresses.</param>
+    /// <param name="coverSha256">The cover's SHA-256; none without a cover.</param>
+    /// <param name="ct">The cancellation token.</param>
+    private async Task<LinksResult> LinksAsync(
+        Guid? id,
+        string address,
+        IReadOnlyList<string> related,
+        IReadOnlyList<string> textiles,
+        string? coverSha256,
+        CancellationToken ct)
+    {
+        var relatedSlugs = DistinctValues(related).Where(slug => slug != address).ToList();
+        var textileSlugs = DistinctValues(textiles).Where(slug => slug != address).ToList();
+        var stories = await repository.GetArticlesBySlugAsync(relatedSlugs.Concat(textileSlugs).ToList(), ct);
+
+        if (relatedSlugs.Find(slug => !stories.ContainsKey(slug)) is { } unknown)
+            return LinksResult.Fail(BlogErrors.Invalid($"Related story '{unknown}' does not exist."));
+        var relatedStories = Others(relatedSlugs);
+        if (relatedStories.Count > ArticleBounds.RelatedMaxCount)
+            return LinksResult.Fail(
+                BlogErrors.Invalid($"Choose up to {ArticleBounds.RelatedMaxCount} related stories."));
+
+        if (coverSha256 is not null && await repository.FindMediaAsync(coverSha256, ct) is null)
+            return LinksResult.Fail(BlogErrors.Invalid("Upload the cover image before using it."));
+
+        foreach (var slug in textileSlugs)
         {
-            var record = await repository.FindArticleBySlugAsync(linked, ct);
-            if (record is null) return Invalid($"Linked textile '{linked}' does not exist.");
-            var doc = BlogJson.Read<ArticleDocument>(record.Json);
-            if (doc.Publication != "atlas" || doc.Kind is not ("textile" or "archive"))
-                return Invalid($"'{linked}' is not an Atlas object.");
+            if (!stories.TryGetValue(slug, out var record))
+                return LinksResult.Fail(BlogErrors.Invalid($"Linked textile '{slug}' does not exist."));
+            if (record.Id == id) continue;
+            var document = BlogJson.Read<ArticleDocument>(record.Json);
+            if (document.Publication != "atlas" || document.Kind is not ("textile" or "archive"))
+                return LinksResult.Fail(BlogErrors.Invalid($"'{slug}' is not an Atlas object."));
         }
 
-        return Document(input, slug, status, publishAt, publishedAt, sections, sources, related, cover, provenance,
-            textile, textiles);
+        var textileStories = Others(textileSlugs);
+        if (textileStories.Count > ArticleBounds.TextileLinkMaxCount)
+            return LinksResult.Fail(
+                BlogErrors.Invalid($"Link up to {ArticleBounds.TextileLinkMaxCount} Atlas objects."));
+        return LinksResult.Ok((relatedStories, textileStories));
+
+        // The current addresses of the stories named, without this one under a former address of its own.
+        List<string> Others(IEnumerable<string> slugs)
+        {
+            return slugs
+                .Select(slug => stories[slug])
+                .Where(story => story.Id != id)
+                .Select(story => story.Slug)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
     }
 
     /// <summary>Reads the document's own text fields in the order they are stored, and assembles it.</summary>
@@ -463,18 +572,28 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             || Tags(input.Motifs).IsFailure(out error, out var motifs)
             || Tags(input.Occasions).IsFailure(out error, out var occasions))
             return DocumentResult.Fail(error);
-        if (TooLong(input.Title, 200, out var title, out error)) return DocumentResult.Fail(error);
+        if (TooLong(input.Title, ArticleBounds.TitleMaxLength, out var title, out error))
+            return DocumentResult.Fail(error);
         if (title is null) return Invalid("A story needs a title.");
-        if (TooLong(input.Excerpt, 400, out var excerpt, out error)
-            || TooLong(input.Intro, 4000, out var intro, out error)
-            || TooLong(input.Format, 80, out var format, out error)
-            || TooLong(input.ReaderPromise, 400, out var readerPromise, out error)
-            || TooLong(input.Takeaway, 600, out var takeaway, out error)
-            || TooLong(input.ClosingQuestion, 400, out var closingQuestion, out error)
-            || TooLong(input.CardPrompt, 120, out var cardPrompt, out error)
-            || TooLong(input.SeoTitle, 120, out var seoTitle, out error)
-            || TooLong(input.SeoDescription, 300, out var seoDescription, out error)
-            || TooLong(input.TranslationKey, 90, out var translationKey, out error))
+        if (TooLong(input.Excerpt, ArticleBounds.ExcerptMaxLength, out var excerpt, out error)
+            || TooLong(input.Intro, ArticleBounds.IntroMaxLength, out var intro, out error)
+            || TooLong(input.Format, ArticleBounds.FormatMaxLength, out var format, out error)
+            || TooLong(input.ReaderPromise, ArticleBounds.ReaderPromiseMaxLength, out var readerPromise, out error)
+            || TooLong(input.Takeaway, ArticleBounds.TakeawayMaxLength, out var takeaway, out error)
+            || TooLong(
+                input.ClosingQuestion,
+                ArticleBounds.ClosingQuestionMaxLength,
+                out var closingQuestion,
+                out error)
+            || TooLong(input.CardPrompt, ArticleBounds.CardPromptMaxLength, out var cardPrompt, out error)
+            || TooLong(input.SeoTitle, ArticleBounds.SeoTitleMaxLength, out var seoTitle, out error)
+            || TooLong(
+                input.SeoDescription,
+                ArticleBounds.SeoDescriptionMaxLength,
+                out var seoDescription,
+                out error)
+            || TooLong(input.TranslationKey, KeyBounds.TranslationKeyMaxLength, out var translationKey, out error)
+            || Products(input.ProductIds).IsFailure(out error, out var products))
             return DocumentResult.Fail(error);
 
         return DocumentResult.Ok(new ArticleDocument
@@ -504,12 +623,7 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             RelatedSlugs = related,
             CardPrompt = cardPrompt,
             Cover = cover,
-            ProductIds = input.ProductIds
-                .Select(p => p.Trim())
-                .Where(p => p.Length is > 0 and <= 64)
-                .Distinct()
-                .Take(6)
-                .ToList(),
+            ProductIds = products,
             PublishAt = publishAt,
             PublishedAt = publishedAt,
             SeoTitle = seoTitle,
@@ -521,7 +635,8 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
     /// <summary>Checks one section: its heading, paragraphs in their format, list items and cited sources.</summary>
     private static Result<ArticleSection> Section(ArticleSection s, int sourceCount)
     {
-        if (TooLong(s.Heading, 200, out var heading, out var error)) return Result<ArticleSection>.Fail(error);
+        if (TooLong(s.Heading, ArticleSectionBounds.HeadingMaxLength, out var heading, out var error))
+            return Result<ArticleSection>.Fail(error);
         if (heading is null) return Result<ArticleSection>.Fail(BlogErrors.Invalid("Every section needs a heading."));
         var paragraphs = new List<string>();
         foreach (var p in s.Paragraphs ?? [])
@@ -531,7 +646,8 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
                 if (!string.IsNullOrWhiteSpace(p)) paragraphs.Add(p.Replace("\r\n", "\n"));
                 continue;
             }
-            if (TooLong(p, 4000, out var paragraph, out error)) return Result<ArticleSection>.Fail(error);
+            if (TooLong(p, ArticleSectionBounds.ParagraphMaxLength, out var paragraph, out error))
+                return Result<ArticleSection>.Fail(error);
             if (paragraph is not null) paragraphs.Add(paragraph);
         }
         if (ArticleFormatting.Validate(s.Format, paragraphs) is Result.Failure refused)
@@ -539,7 +655,8 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         var list = new List<string>();
         foreach (var item in s.List ?? [])
         {
-            if (TooLong(item, 600, out var text, out error)) return Result<ArticleSection>.Fail(error);
+            if (TooLong(item, ArticleSectionBounds.ListItemMaxLength, out var text, out error))
+                return Result<ArticleSection>.Fail(error);
             if (text is not null) list.Add(text);
         }
         var indexes = (s.SourceIndexes ?? []).Distinct().ToList();
@@ -561,9 +678,11 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
                 BlogErrors.Invalid("Choose image provenance: archival, photograph or creative-visualization."));
         if (!Uri.TryCreate(evidence.SourceUrl, UriKind.Absolute, out var sourceUri) || sourceUri.Scheme != "https")
             return Result<ImageProvenance>.Fail(BlogErrors.Invalid("Image provenance needs an https source URL."));
-        if (TooLong(evidence.Credit, 800, out var credit, out var error)) return Result<ImageProvenance>.Fail(error);
+        if (TooLong(evidence.Credit, ArticleImageBounds.CreditMaxLength, out var credit, out var error))
+            return Result<ImageProvenance>.Fail(error);
         if (credit is null) return Result<ImageProvenance>.Fail(BlogErrors.Invalid("Add the image credit."));
-        if (TooLong(evidence.Rights, 800, out var rights, out error)) return Result<ImageProvenance>.Fail(error);
+        if (TooLong(evidence.Rights, ArticleImageBounds.RightsMaxLength, out var rights, out error))
+            return Result<ImageProvenance>.Fail(error);
         if (rights is null)
             return Result<ImageProvenance>.Fail(BlogErrors.Invalid("Add the actual image rights statement."));
         return Result<ImageProvenance>.Ok(evidence with
@@ -577,15 +696,15 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
     /// <summary>Checks an object record's fields against their lengths, in the order they are stored.</summary>
     private static Result<TextileDetails> Textile(TextileDetails t)
     {
-        if (TooLong(t.ObjectId, 120, out var objectId, out var error)
-            || TooLong(t.Collection, 300, out var collection, out error)
-            || TooLong(t.Place, 160, out var place, out error)
-            || TooLong(t.Period, 160, out var period, out error)
-            || TooLong(t.Materials, 300, out var materials, out error)
-            || TooLong(t.Technique, 300, out var technique, out error)
-            || TooLong(t.Dimensions, 160, out var dimensions, out error)
-            || TooLong(t.Maker, 200, out var maker, out error)
-            || TooLong(t.AttributionNote, 800, out var attributionNote, out error))
+        if (TooLong(t.ObjectId, TextileBounds.ObjectIdMaxLength, out var objectId, out var error)
+            || TooLong(t.Collection, TextileBounds.CollectionMaxLength, out var collection, out error)
+            || TooLong(t.Place, TextileBounds.PlaceMaxLength, out var place, out error)
+            || TooLong(t.Period, TextileBounds.PeriodMaxLength, out var period, out error)
+            || TooLong(t.Materials, TextileBounds.MaterialsMaxLength, out var materials, out error)
+            || TooLong(t.Technique, TextileBounds.TechniqueMaxLength, out var technique, out error)
+            || TooLong(t.Dimensions, TextileBounds.DimensionsMaxLength, out var dimensions, out error)
+            || TooLong(t.Maker, TextileBounds.MakerMaxLength, out var maker, out error)
+            || TooLong(t.AttributionNote, TextileBounds.AttributionNoteMaxLength, out var attributionNote, out error))
             return Result<TextileDetails>.Fail(error);
         return Result<TextileDetails>.Ok(new TextileDetails(
             objectId ?? "",
@@ -599,9 +718,33 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             attributionNote));
     }
 
-    private async Task<bool> SlugTakenAsync(string slug, Guid? id, CancellationToken ct)
+    private async Task<bool> IsSlugTakenAsync(string slug, Guid? id, CancellationToken ct)
     {
         return await repository.FindArticleBySlugAsync(slug, ct) is { } existing && existing.Id != id;
+    }
+
+    /// <summary>Returns a free address for an edition: the source's, cut so the language and a number fit.</summary>
+    private async Task<string> EditionSlugAsync(string source, string language, CancellationToken ct)
+    {
+        for (var n = 1; ; n++)
+        {
+            var suffix = n == 1 ? $"-{language}" : $"-{language}-{n}";
+            var room = Math.Min(source.Length, KeyBounds.SlugMaxLength - suffix.Length);
+            var slug = source[..room].TrimEnd('-') + suffix;
+            if ((await repository.GetArticlesBySlugAsync([slug], ct)).Count == 0) return slug;
+        }
+    }
+
+    /// <summary>Returns a free key for a story's new group: its address, with a number while that is held.</summary>
+    private async Task<string> GroupKeyAsync(string slug, CancellationToken ct)
+    {
+        for (var n = 1; ; n++)
+        {
+            var suffix = n == 1 ? "" : $"-{n}";
+            var room = Math.Min(slug.Length, KeyBounds.TranslationKeyMaxLength - suffix.Length);
+            var key = slug[..room].TrimEnd('-') + suffix;
+            if (!await repository.HasTranslationGroupAsync(key, ct)) return key;
+        }
     }
 
     public static ArticleRecord ToRecord(
@@ -647,14 +790,31 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
             document.Language,
             document.TranslationKey,
             document.Publication,
-            document.Kind);
+            document.Kind,
+            ScheduleRefusal(document));
     }
 
     private static ArticleDetail Detail(ArticleRecord r)
     {
         var document = BlogJson.Read<ArticleDocument>(r.Json);
         var words = Words(document);
-        return new ArticleDetail(r.Id, document, r.Revision, r.CreatedAt, r.UpdatedAt, ReadMinutes(words), words);
+        return new ArticleDetail(
+            r.Id,
+            document,
+            r.Revision,
+            r.CreatedAt,
+            r.UpdatedAt,
+            ReadMinutes(words),
+            words,
+            ScheduleRefusal(document));
+    }
+
+    /// <summary>Tells why the scheduled pass leaves a scheduled story as it is; none for any other story.</summary>
+    private static string? ScheduleRefusal(ArticleDocument d)
+    {
+        return d.Status == ArticleStatus.Scheduled && EnsurePublishable(d) is Result.Failure refused
+            ? refused.Error.Message
+            : null;
     }
 
     private static DetailResult DetailOk(ArticleRecord record)
@@ -667,6 +827,11 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         return DocumentResult.Fail(BlogErrors.Invalid(message));
     }
 
+    private static AppError UnknownTopic(string topic)
+    {
+        return BlogErrors.Invalid($"Unknown topic '{topic}'.");
+    }
+
     /// <summary>Trims <paramref name="value"/> into <paramref name="text"/>, none when blank; tells whether it is
     /// longer than <paramref name="max"/>, with the refusal in <paramref name="error"/>.</summary>
     private static bool TooLong(string? value, int max, out string? text, [NotNullWhen(true)] out AppError? error)
@@ -677,29 +842,61 @@ public sealed partial class ArticleService(IBlogRepository repository, TimeProvi
         return error is not null;
     }
 
-    /// <summary>Reads up to 12 distinct tags, ignoring case; a tag past the twelfth is never read.</summary>
+    /// <summary>Returns the trimmed, distinct values that are not blank.</summary>
+    private static List<string> DistinctValues(IReadOnlyList<string> values)
+    {
+        return values
+            .Select(value => value.Trim())
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>Reads the story's distinct catalogue pieces; refuses an overlong id or too many pieces.</summary>
+    private static TagsResult Products(IReadOnlyList<string> values)
+    {
+        var ids = DistinctValues(values);
+        if (ids.Exists(id => id.Length > ArticleBounds.ProductIdMaxLength))
+            return TagsResult.Fail(
+                BlogErrors.Invalid($"A piece id is longer than {ArticleBounds.ProductIdMaxLength} characters."));
+        return ids.Count > ArticleBounds.ProductMaxCount
+            ? TagsResult.Fail(BlogErrors.Invalid($"Choose up to {ArticleBounds.ProductMaxCount} pieces."))
+            : TagsResult.Ok(ids);
+    }
+
+    /// <summary>Reads one axis's distinct tags, ignoring case; refuses an overlong tag or too many tags.</summary>
     private static TagsResult Tags(IReadOnlyList<string>? values)
     {
         var tags = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in values ?? [])
         {
-            if (tags.Count == 12) break;
-            if (TooLong(value, 80, out var tag, out var error)) return TagsResult.Fail(error);
+            if (TooLong(value, ArticleBounds.TagMaxLength, out var tag, out var error)) return TagsResult.Fail(error);
             if (tag is not null && seen.Add(tag)) tags.Add(tag);
         }
-        return TagsResult.Ok(tags);
+
+        return tags.Count > ArticleBounds.TagMaxCount
+            ? TagsResult.Fail(BlogErrors.Invalid($"Use up to {ArticleBounds.TagMaxCount} tags of one kind."))
+            : TagsResult.Ok(tags);
     }
 
     private static string Summary(string? requested, string fallback)
     {
         return string.IsNullOrWhiteSpace(requested)
             ? fallback
-            : requested.Trim()[..Math.Min(200, requested.Trim().Length)];
+            : requested.Trim()[..Math.Min(ArticleBounds.ChangeSummaryMaxLength, requested.Trim().Length)];
     }
 
     [GeneratedRegex("^[a-z0-9]+(?:-[a-z0-9]+)*$")]
     private static partial Regex Slug();
+
+    [LoggerMessage(EventId = 2401, Level = LogLevel.Warning,
+        Message = "Scheduled story {ArticleId} cannot go live ({ErrorType}); it stays scheduled for the next pass")]
+    private partial void LogDueArticleRefused(Guid articleId, AppErrorType errorType);
+
+    [LoggerMessage(EventId = 2402, Level = LogLevel.Warning,
+        Message = "Scheduled story {ArticleId} failed to publish; the next pass tries it again")]
+    private partial void LogDueArticleFailed(Exception exception, Guid articleId);
 
     /// <summary>Builds the outcome of a lifecycle change: the next document and its history summary.</summary>
     private static class Change

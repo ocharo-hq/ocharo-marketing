@@ -4,7 +4,7 @@ using OcharoBlog.Application.Blog.Commands;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Queries;
 using OcharoBlog.Application.Blog.Services;
-using OcharoBlog.Infrastructure.Blog;
+using OcharoBlog.Domain.Blog.Constants;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
@@ -29,9 +29,9 @@ public sealed class MediaEditingController(ISender sender) : ControllerBase
                 flip = true,
                 resize = true,
                 formats = new[] { "png", "jpeg", "webp" },
-                maximumBytes = MediaEditingService.MaximumBytes,
-                maximumPixels = MediaEditingService.MaximumPixels,
-                maximumDimension = MediaEditingService.MaximumDimension,
+                maximumBytes = MediaBounds.MaxBytes,
+                maximumPixels = MediaBounds.MaxPixels,
+                maximumDimension = MediaBounds.MaxDimension,
                 backgroundRemoval = ok.Data,
             }),
             fail => this.ToProblem(fail.Error));
@@ -66,15 +66,7 @@ public sealed class MediaEditingController(ISender sender) : ControllerBase
         var result = await sender.SendAsync(command, ct);
 
         return result.Match<IActionResult>(
-            ok => Ok(new MediaView(
-                ok.Data.Sha256,
-                ok.Data.FileName,
-                ok.Data.ContentType,
-                ok.Data.ByteLength,
-                ok.Data.Width,
-                ok.Data.Height,
-                $"/media/{ok.Data.Sha256}",
-                MediaPreview.Exists(ok.Data) ? $"/media/{ok.Data.Sha256}/preview" : null)),
+            ok => Ok(MediaView.From(ok.Data)),
             fail => this.ToProblem(fail.Error));
     }
 

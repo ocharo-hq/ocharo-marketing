@@ -132,7 +132,7 @@ public sealed class WebCatalogueTests
             await File.WriteAllTextAsync(Path.Combine(evidence, "gallery.html"), home);
             await File.WriteAllTextAsync(
                 Path.Combine(evidence, "publications.css"),
-                OcharoBlog.Application.Blog.Site.PublicationSiteService.Css);
+                await harness.Anonymous().GetStringAsync("/catalogue/site.css"));
         }
     }
 

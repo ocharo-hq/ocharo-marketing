@@ -14,6 +14,8 @@ internal sealed class PublicationPageGetQueryHandler(PublicationSiteService publ
     public async ValueTask<AppResult<SitePageLookup>> HandleAsync(PublicationPageGetQuery request, CancellationToken ct)
     {
         var page = await publications.RenderAsync(request.Path, request.Arguments, ct, request.Preview);
+        if (page is null && !request.Preview)
+            page = await publications.RenderNotFoundAsync(request.Path, request.Arguments, ct);
 
         return AppResult<SitePageLookup>.Ok(new SitePageLookup(page));
     }

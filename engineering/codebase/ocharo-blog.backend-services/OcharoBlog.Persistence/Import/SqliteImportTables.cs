@@ -41,13 +41,16 @@ public sealed record ImportColumn(
 /// <param name="Target">The table in the <c>blog</c> schema.</param>
 /// <param name="Columns">Every column the EF model maps, in the order the import copies them.</param>
 /// <param name="KeyCount">How many leading columns form the primary key.</param>
-public sealed record ImportTable(string Source, string Target, IReadOnlyList<ImportColumn> Columns, int KeyCount = 1);
+public sealed record ImportTable(string Source, string Target, IReadOnlyList<ImportColumn> Columns, int KeyCount = 1)
+{
+    /// <summary>Finds a column's place among <see cref="Columns"/>.</summary>
+    /// <param name="target">The column in the <c>blog</c> schema.</param>
+    public int IndexOf(string target) => Columns.Select(column => column.Target).ToList().IndexOf(target);
+}
 
 /// <summary>Lists what <c>import-sqlite</c> copies: every table the SQLite-era EF model and its boot DDL made, parents
 /// first.</summary>
-/// <remarks>Only the image receipts key into another of these tables (the media index), so the media index comes before
-/// them; they key into Identity's organizations and accounts too, which the import checks before it copies.
-/// <c>data_protection_keys</c> is no import target: the SQLite era kept its keys in files.</remarks>
+/// <remarks>Stories key into topics, revisions into stories and receipts into images, so keep parents first.</remarks>
 public static class SqliteImportTables
 {
     /// <summary>The SQLite tables the import reads past: EF's own bookkeeping.</summary>

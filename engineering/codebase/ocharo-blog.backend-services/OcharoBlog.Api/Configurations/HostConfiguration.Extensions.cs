@@ -1,5 +1,9 @@
 using OcharoBlog.Application.SystemStatus.Queries;
+using System.Data.Common;
+using System.Globalization;
 using System.Reflection;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -7,13 +11,19 @@ using Npgsql;
 using OcharoBlog.Api.Access;
 using OcharoBlog.Api.Blog;
 using OcharoBlog.Infrastructure.RuntimeConfig.Settings;
+using OcharoBlog.Api.Blog.Controllers;
 using OcharoBlog.Api.Blog.Errors;
+using OcharoBlog.Api.Blog.Requests;
+using OcharoBlog.Application.Blog.Models;
+using OcharoBlog.Application.Blog.Queries;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Application.Blog.Settings;
 using OcharoBlog.Application.Blog.Site;
+using OcharoBlog.Domain.Blog.Constants;
 using OcharoBlog.Infrastructure;
 using OcharoBlog.Infrastructure.Blog;
+using OcharoBlog.Infrastructure.Blog.Integrations.Marketing;
 using OcharoBlog.Persistence;
 using OcharoBlog.Persistence.Blog;
 using OcharoBlog.Persistence.Blog.Errors;
@@ -77,11 +87,103 @@ public static partial class HostConfiguration
         studio.PathPrefix = "/studio";
     }
 
-    /// <summary>Registers the public inquiry relay client.</summary>
+    /// <summary>Registers the Marketing enquiry client and the per-visitor limit on the public enquiry route.</summary>
     private static WebApplicationBuilder AddInquiries(this WebApplicationBuilder builder)
     {
-        builder.Services.AddHttpClient("ocharo-inquiries", client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddTransient<MarketingRelayCredentialHandler>();
+        builder.Services.AddHttpClient<MarketingInquiryClient>(
+                "ocharo-inquiries",
+                client => client.Timeout = TimeSpan.FromSeconds(10))
+            .AddHttpMessageHandler<MarketingRelayCredentialHandler>();
+        builder.Services
+            .AddHttpClient(
+                MarketingRelayCredentialHandler.ClientName,
+                client => client.Timeout = MarketingRelayCredentialHandler.Deadline)
+            .ConfigurePrimaryHttpMessageHandler(() => new MarketingRelayCredentialHandler.Terminus())
+            .AddOwnCredentials((options, configuration) =>
+            {
+                options.Resource = Uri.TryCreate(configuration["Blog:MarketingBaseUrl"], UriKind.Absolute, out var site)
+                    ? site.AbsoluteUri
+                    : null;
+                options.Scope = MarketingRelayCredentialHandler.Scope;
+            });
+        builder.Services.AddRateLimiter(limiter =>
+            limiter.AddPolicy(PublicInquiriesController.RateLimitPolicy, new InquiryRateLimit()));
         return builder;
+    }
+
+    /// <summary>Has a client call as Editorial itself, by service tokens of its own Identity client.</summary>
+    /// <remarks>Reads the settings late, so a test host's win; an unset one fails the call, never the boot.</remarks>
+    /// <param name="client">The client.</param>
+    /// <param name="configure">Names what the token is for.</param>
+    private static void AddOwnCredentials(
+        this IHttpClientBuilder client,
+        Action<OAuth2ClientCredentialsOptions, IConfiguration> configure)
+    {
+        client.AddOAuth2ClientCredentials(_ => { });
+        client.Services.AddOptions<OAuth2ClientCredentialsOptions>(client.Name)
+            .Configure<IConfiguration>((options, configuration) =>
+            {
+                options.TokenEndpoint =
+                    Uri.TryCreate(
+                        $"{configuration["Identity:Client:Authority"]?.TrimEnd('/')}/connect/token",
+                        UriKind.Absolute,
+                        out var endpoint)
+                        ? endpoint
+                        : null;
+                options.ClientId = configuration["Identity:Client:ClientId"] ?? "";
+                options.ClientSecret = configuration["Identity:Client:ClientSecret"] ?? "";
+                configure(options, configuration);
+            });
+    }
+
+    /// <summary>Limits each visitor to six enquiries a minute.</summary>
+    private sealed class InquiryRateLimit : IRateLimiterPolicy<string>
+    {
+        private const int EnquiriesPerMinute = 6;
+
+        private const string Refusal = "Too many enquiries from your connection. Wait a minute, then send again.";
+
+        /// <inheritdoc />
+        public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected => RefuseAsync;
+
+        /// <inheritdoc />
+        public RateLimitPartition<string> GetPartition(HttpContext httpContext) =>
+            // A trusted proxy's visitor is already in RemoteIpAddress, an IPv6 one as its /64.
+            RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = EnquiriesPerMinute,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                });
+
+        /// <summary>Answers a refused enquiry with when to retry: a page to a form, a problem to a script.</summary>
+        private static async ValueTask RefuseAsync(OnRejectedContext rejected, CancellationToken ct)
+        {
+            var http = rejected.HttpContext;
+            if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait))
+                http.Response.Headers.RetryAfter =
+                    Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            if (http.Request.HasFormContentType)
+            {
+                var page = await http.RequestServices.GetRequiredService<ISender>()
+                    .SendAsync(new InquiryPageGetQuery { Outcome = new InquiryOutcome(null, Refusal) }, ct);
+                await Results.Content(
+                        page.Match(ok => ok.Data.Content, fail => throw fail.Error.ToException()),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status429TooManyRequests)
+                    .ExecuteAsync(http);
+                return;
+            }
+
+            await Results.Problem(
+                    statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: Refusal,
+                    extensions: new Dictionary<string, object?> { ["code"] = nameof(AppErrorType.TooManyRequests) })
+                .ExecuteAsync(http);
+        }
     }
 
     /// <summary>Holds the key naming the SQLite store an earlier release kept, which <c>import-sqlite</c> copies once;
@@ -164,6 +266,8 @@ public static partial class HostConfiguration
         return builder;
     }
 
+    private const string HttpsAddressRule = "must be an https address without credentials, query or fragment";
+
     /// <summary>States the rules <c>Blog</c> settings must satisfy at boot and at <c>config check</c>.</summary>
     private static void ValidateBlog(OptionsBuilder<BlogOptions> blog) => blog
         .ValidateSetting(nameof(BlogOptions.OrganizationId), "required",
@@ -178,10 +282,34 @@ public static partial class HostConfiguration
         .ValidateSetting(nameof(BlogOptions.PreviewSize), "range",
             options => options.PreviewSize > 0, "must be positive")
         .ValidateSetting(nameof(BlogOptions.MaximumImageBytes), "range",
-            options => options.MaximumImageBytes > 0, "must be positive")
+            options => options.MaximumImageBytes is > 0 and <= MediaBounds.MaxBytes,
+            $"must be 1 to {MediaBounds.MaxBytes} bytes")
+        .ValidateSetting(nameof(BlogOptions.BrandSlug), "slug",
+            options => BlogOptions.IsSlug(options.BrandSlug),
+            "must be lowercase letters and digits joined by single hyphens")
+        .ValidateAddress(nameof(BlogOptions.PlatformBaseUrl), options => options.PlatformBaseUrl)
+        .ValidateAddress(nameof(BlogOptions.CatalogueBaseUrl), options => options.CatalogueBaseUrl)
+        .ValidateAddress(nameof(BlogOptions.BrandBaseUrl), options => options.BrandBaseUrl)
+        .ValidateSetting(nameof(BlogOptions.CatalogueAdminUrl), "url",
+            options => BlogOptions.IsHttpsAddress(options.CatalogueAdminUrl), HttpsAddressRule)
+        .ValidateSetting(nameof(BlogOptions.MarketingBaseUrl), "url",
+            options => BlogOptions.IsHttpsAddress(options.MarketingBaseUrl), HttpsAddressRule)
+        .ValidateSetting(nameof(BlogOptions.DeskBaseUrl), "url",
+            options => string.IsNullOrWhiteSpace(options.DeskBaseUrl)
+                || EditorialImageWorker.DeskOrigin(options.DeskBaseUrl) is not null,
+            "must be an HTTPS origin: scheme, host and an optional port")
         .ValidateSetting(nameof(BlogOptions.TrustedOrigins), "origin",
             options => options.TrustedOrigins.All(BlogOptions.IsHttpsOrigin),
             "each entry must be an HTTPS origin: scheme, host and an optional port, with no path or trailing slash");
+
+    /// <summary>Adds the rule that an address setting is unset or an absolute HTTP(S) address.</summary>
+    private static OptionsBuilder<T> ValidateAddress<T>(
+        this OptionsBuilder<T> settings,
+        string setting,
+        Func<T, string?> address)
+        where T : class =>
+        settings.ValidateSetting(setting, "url", options => BlogOptions.IsAddress(address(options)),
+            "must be an absolute http or https address without credentials");
 
     /// <summary>Registers blob-backed media, image processing and editorial image adapters.</summary>
     private static WebApplicationBuilder AddMedia(this WebApplicationBuilder builder)
@@ -196,9 +324,9 @@ public static partial class HostConfiguration
         });
         builder.Services.AddImageProcessing(options =>
         {
-            options.MaxInputBytes = MediaEditingService.MaximumBytes;
-            options.MaxPixels = MediaEditingService.MaximumPixels;
-            options.MaxOutputDimension = MediaEditingService.MaximumDimension;
+            options.MaxInputBytes = MediaBounds.MaxBytes;
+            options.MaxPixels = MediaBounds.MaxPixels;
+            options.MaxOutputDimension = MediaBounds.MaxDimension;
         });
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddHttpClient(
@@ -209,23 +337,8 @@ public static partial class HostConfiguration
                 AllowAutoRedirect = false,
                 UseCookies = false,
             })
-            .AddOAuth2ClientCredentials(_ => { });
-        // Resolve late so test-host configuration overrides continue to win. Editorial calls as its own client; without
-        // a usable Blog:DeskBaseUrl the worker makes no call, so nothing here may fail the boot.
-        builder.Services.AddOptions<OAuth2ClientCredentialsOptions>(EditorialImageWorker.ClientName)
-            .Configure<IConfiguration>((options, configuration) =>
-            {
-                options.TokenEndpoint =
-                    Uri.TryCreate(
-                        $"{configuration["Identity:Client:Authority"]?.TrimEnd('/')}/connect/token",
-                        UriKind.Absolute,
-                        out var endpoint)
-                        ? endpoint
-                        : null;
-                options.ClientId = configuration["Identity:Client:ClientId"] ?? "";
-                options.ClientSecret = configuration["Identity:Client:ClientSecret"] ?? "";
-                options.Resource = EditorialImageWorker.DeskOrigin(configuration["Blog:DeskBaseUrl"])?.AbsoluteUri;
-            });
+            .AddOwnCredentials((options, configuration) =>
+                options.Resource = EditorialImageWorker.DeskOrigin(configuration["Blog:DeskBaseUrl"])?.AbsoluteUri);
         builder.Services.AddScoped<IEditorialImageWorker, EditorialImageWorker>();
         builder.Services.AddScoped<IMediaEditingService, MediaEditingService>();
         builder.AddEditorialFiles();
@@ -241,6 +354,8 @@ public static partial class HostConfiguration
     /// the local blob folder. Both read at resolve time, so a test host's settings decide.</summary>
     private static WebApplicationBuilder AddEditorialFiles(this WebApplicationBuilder builder)
     {
+        builder.Services.AddValidatedSettings<FilesAddressSettings>(builder.Configuration, "Files",
+            files => files.ValidateAddress(nameof(FilesAddressSettings.BaseUrl), options => options.BaseUrl));
         builder.Services.AddFilesClient(_ => { });
         builder.Services.AddOptions<FilesClientOptions>().Configure<IConfiguration>((files, configuration) =>
         {
@@ -256,6 +371,7 @@ public static partial class HostConfiguration
                 ClientSecret = configuration["Identity:Client:ClientSecret"] ?? string.Empty,
             };
         });
+        builder.Services.AddScoped<MediaRenditions>();
         builder.Services.AddScoped<MediaStore>();
         builder.Services.AddScoped<FilesMediaStore>();
         builder.Services.AddScoped<FilesMediaBackfill>();
@@ -263,6 +379,13 @@ public static partial class HostConfiguration
             ? provider.GetRequiredService<FilesMediaStore>()
             : provider.GetRequiredService<MediaStore>());
         return builder;
+    }
+
+    /// <summary>Holds what Editorial checks of section <c>Files</c> before startup uses it.</summary>
+    private sealed class FilesAddressSettings
+    {
+        /// <summary>The root address of WoD Files; unset keeps media in the local blob folder.</summary>
+        public string? BaseUrl { get; set; }
     }
 
     /// <summary>Tells whether this run stores media in WoD Files.</summary>
@@ -284,6 +407,28 @@ public static partial class HostConfiguration
             logger.LogWarning(
                 exception,
                 "Editorial's file ids stay unfilled: WoD Files could not be reached at boot.");
+        }
+    }
+
+    /// <summary>Takes over what the release before renamed after <c>migrate</c>; a failure stops no boot.</summary>
+    private static async Task AdoptEarlierRenamesAsync(this IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            var adopted = await services.GetRequiredService<IBlogRepository>()
+                .AdoptEarlierRenamesAsync(CancellationToken.None);
+            if (adopted > 0)
+                logger.LogInformation(
+                    "Took over {Count} addresses and links of stories the release before renamed.",
+                    adopted);
+        }
+        // EF wraps a lock another save holds too long.
+        catch (Exception exception) when (exception is DbException
+            or InvalidOperationException { InnerException: DbException })
+        {
+            logger.LogWarning(
+                exception,
+                "Renames the release before made were not taken over; the next start tries again.");
         }
     }
 
@@ -312,6 +457,8 @@ public static partial class HostConfiguration
     {
         builder.Services.AddScoped<SiteService>();
         builder.Services.AddScoped<PublicationSiteService>();
+        builder.Services.AddScoped<SitemapService>();
+        builder.Services.AddSingleton<SiteExportGate>();
         return builder;
     }
 
@@ -354,10 +501,11 @@ public static partial class HostConfiguration
                 string.Join(", ", rejected));
     }
 
-    /// <summary>Registers the controllers with the SDK wire JSON.</summary>
+    /// <summary>Registers the controllers with the SDK wire JSON, and reads a text no service can store.</summary>
     private static WebApplicationBuilder AddControllers(this WebApplicationBuilder builder)
     {
-        builder.Services.AddControllersWithSdkJson();
+        builder.Services.AddControllersWithSdkJson()
+            .AddJsonOptions(json => json.JsonSerializerOptions.Converters.Add(new SentTextJsonConverter()));
         return builder;
     }
 
@@ -365,9 +513,13 @@ public static partial class HostConfiguration
     /// waits for its import.</summary>
     private static async Task<WebApplication> InitializeBlogAsync(this WebApplication app)
     {
+        // The host validates settings only as it starts: a wrong one must refuse before Files and the seed use it.
+        if (app.Services.GetService<IAsyncStartupValidator>() is { } settings)
+            await settings.ValidateAsync(app.Lifetime.ApplicationStopping);
         using var scope = app.Services.CreateScope();
         if (UsesFiles(scope.ServiceProvider))
             await scope.ServiceProvider.BackfillFileIdsAsync(app.Logger);
+        await scope.ServiceProvider.AdoptEarlierRenamesAsync(app.Logger);
         await scope.ServiceProvider.GetRequiredService<BlogSeeder>()
             .SeedIfEmptyAsync(app.Environment.ContentRootPath, CancellationToken.None);
         return app;
@@ -386,10 +538,10 @@ public static partial class HostConfiguration
         return app;
     }
 
-    /// <summary>Configures the pending-import refusal, Editorial's response headers and cross-origin write check, then
-    /// sign-in and access. Refused requests leave as problems from the handlers' results.</summary>
+    /// <summary>Configures the visitor's network, the pending-import refusal, the boundary and access.</summary>
     private static void UseEditorialBoundary(this IApplicationBuilder pipeline)
     {
+        pipeline.UseMiddleware<VisitorNetworkMiddleware>();
         pipeline.UseMiddleware<SqliteImportPendingMiddleware>();
         pipeline.UseMiddleware<EditorialHttpBoundaryMiddleware>();
         pipeline.UseAccess();

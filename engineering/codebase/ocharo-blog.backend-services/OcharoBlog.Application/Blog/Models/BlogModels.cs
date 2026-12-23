@@ -3,6 +3,7 @@ using OcharoBlog.Domain.Blog;
 namespace OcharoBlog.Application.Blog.Models;
 
 /// <summary>A story row for the admin list.</summary>
+/// <param name="ScheduleRefusal">Why the scheduled story cannot go live; none for any other story.</param>
 public sealed record ArticleSummary(
     Guid Id,
     string Slug,
@@ -21,9 +22,11 @@ public sealed record ArticleSummary(
     string Language = "en",
     string? TranslationKey = null,
     string Publication = "blog",
-    string Kind = "story");
+    string Kind = "story",
+    string? ScheduleRefusal = null);
 
 /// <summary>A story with its revision stamp.</summary>
+/// <param name="ScheduleRefusal">Why the scheduled story cannot go live; none for any other story.</param>
 public sealed record ArticleDetail(
     Guid Id,
     ArticleDocument Document,
@@ -31,7 +34,8 @@ public sealed record ArticleDetail(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     int ReadMinutes,
-    int Words);
+    int Words,
+    string? ScheduleRefusal = null);
 
 /// <summary>Represents the editable article values after request mapping.</summary>
 public sealed record ArticleInput
@@ -86,7 +90,23 @@ public sealed record MediaView(
     int? Width,
     int? Height,
     string Url,
-    string? PreviewUrl);
+    string PreviewUrl)
+{
+    /// <summary>Creates the answer for a stored image, with the addresses of its original and web copy.</summary>
+    /// <param name="record">The stored image.</param>
+    public static MediaView From(MediaBlobRecord record)
+    {
+        return new MediaView(
+            record.Sha256,
+            record.FileName,
+            record.ContentType,
+            record.ByteLength,
+            record.Width,
+            record.Height,
+            $"/media/{record.Sha256}",
+            $"/media/{record.Sha256}/preview");
+    }
+}
 
 /// <summary>A catalogue product as the blog needs it (from the Ocharo Catalogue public feed).</summary>
 public sealed record CatalogueProduct(string Id, string Name, string GarmentName, string? Fabric, long? RetailPrice,
@@ -97,14 +117,20 @@ public sealed record CatalogueProduct(string Id, string Name, string GarmentName
     string? ImageKind = null, string? ImageCredit = null, string? ImageRights = null,
     IReadOnlyList<CatalogueImage>? Images = null, CataloguePricing? Pricing = null);
 
+/// <summary>A released photograph of a piece.</summary>
+/// <param name="PreviewUrl">A smaller copy; none when the feed offers none.</param>
+/// <param name="Width">The photograph's width in pixels; none when the feed does not say.</param>
+/// <param name="Height">The photograph's height in pixels; none when the feed does not say.</param>
 public sealed record CatalogueImage(
     string Url,
     string Alt,
     string? Kind,
     string? Credit,
     string? Rights,
-    string? Sha256 = null);
-
+    string? Sha256 = null,
+    string? PreviewUrl = null,
+    int? Width = null,
+    int? Height = null);
 
 /// <summary>Settings plus revision stamp.</summary>
 public sealed record SettingsEnvelope(SiteSettings Settings, int Revision);

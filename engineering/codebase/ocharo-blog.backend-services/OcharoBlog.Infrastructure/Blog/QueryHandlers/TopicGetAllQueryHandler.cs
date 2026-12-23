@@ -1,6 +1,6 @@
+using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Queries;
 using OcharoBlog.Application.Blog.Services;
-using OcharoBlog.Domain.Blog;
 using WoD.Sdk.Beta.Be.Mediator.Cqrs;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 
@@ -8,13 +8,13 @@ namespace OcharoBlog.Infrastructure.Blog.QueryHandlers;
 
 /// <summary>Handles <see cref="TopicGetAllQuery"/>.</summary>
 internal sealed class TopicGetAllQueryHandler(TopicService topics)
-    : IQueryHandler<TopicGetAllQuery, AppResult<IReadOnlyList<TopicDocument>>>
+    : IQueryHandler<TopicGetAllQuery, AppResult<IReadOnlyList<TopicModel>>>
 {
     /// <inheritdoc />
-    public async ValueTask<AppResult<IReadOnlyList<TopicDocument>>> HandleAsync(
+    public async ValueTask<AppResult<IReadOnlyList<TopicModel>>> HandleAsync(
         TopicGetAllQuery request,
         CancellationToken ct)
     {
-        return AppResult<IReadOnlyList<TopicDocument>>.Ok(await topics.ListAsync(ct));
+        return AppResult<IReadOnlyList<TopicModel>>.Ok(await topics.GetAllAsync(ct));
     }
 }

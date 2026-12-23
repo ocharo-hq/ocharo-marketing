@@ -50,11 +50,11 @@ public sealed class ArticleFormattingStorageTests
         preview.Should().Contain("<strong>Silk</strong>");
         preview.Should().Contain("noindex");
         (await articles.PublishAsync(saved.Id, saved.Revision, CancellationToken.None)).ValueOrThrow();
-        var bytes = publication == "blog"
-            ? await harness.Get<SiteService>().ExportAsync(CancellationToken.None)
+        await using var zip = publication == "blog"
+            ? (await harness.Get<SiteService>().ExportAsync(CancellationToken.None)).ValueOrThrow()
             : (await harness.Get<PublicationSiteService>().ExportAsync(publication, CancellationToken.None))
                 .ValueOrThrow();
-        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var archive = new ZipArchive(zip);
         var path = publication switch
         {
             "atlas" => "atlas/stories/formatted-atlas/index.html",

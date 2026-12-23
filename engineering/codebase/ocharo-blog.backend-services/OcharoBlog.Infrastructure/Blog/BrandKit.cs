@@ -1,20 +1,39 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
+using OcharoBlog.Infrastructure.Blog.Extensions;
 namespace OcharoBlog.Infrastructure.Blog;
 
 /// <summary>Published Platform identity wins; legacy kit is supported only when canonical Platform is
 /// unconfigured.</summary>
-public sealed class BrandKit(HttpClient http,IOptions<BlogOptions> options,ILogger<BrandKit> logger):IBrandKit
+public sealed partial class BrandKit(
+    HttpClient http,
+    IOptions<BlogOptions> options,
+    ILogger<BrandKit> logger,
+    IMemoryCache? cache = null) : IBrandKit
 {
+    /// <summary>Holds the cache key of the published brand kit.</summary>
+    private const string CacheKey = "editorial.brand-kit";
+
+    /// <inheritdoc />
     public async Task<BrandSnapshot?> GetAsync(CancellationToken ct)
     {
-        var canonical=!string.IsNullOrWhiteSpace(options.Value.PlatformBaseUrl);
-        var origin=(canonical?options.Value.PlatformBaseUrl:options.Value.BrandBaseUrl)?.TrimEnd('/');
-        if(string.IsNullOrWhiteSpace(origin))return null;
+        if (cache is null) return await ReadAsync(ct);
+        if (cache.TryGetValue(CacheKey, out BrandSnapshot? held)) return held;
+
+        var kit = await ReadAsync(ct);
+        cache.Set(CacheKey, kit, kit is null ? FeedCacheConstants.FailureLifetime : FeedCacheConstants.AnswerLifetime);
+        return kit;
+    }
+
+    private async Task<BrandSnapshot?> ReadAsync(CancellationToken ct)
+    {
+        var canonical=options.Value.ReadsPlatform;
+        if(options.Value.BrandOrigin is not {} origin)return null;
         try
         {
             var path=
@@ -65,27 +84,24 @@ public sealed class BrandKit(HttpClient http,IOptions<BlogOptions> options,ILogg
                     out var file)&&file.ValueKind==JsonValueKind.String?file.GetString():null;
             return new(release,sha,url,links,canonical?null:Event(kit),string.IsNullOrWhiteSpace(fileId)?null:fileId);
         }
-        catch(Exception e)when(e is HttpRequestException
-            or JsonException
-            or TaskCanceledException
-            or KeyNotFoundException
-            or InvalidOperationException
-            or FormatException)
+        catch(Exception e)when(e.IsFeedFailure(ct))
         {
-            logger.LogWarning("Published brand unavailable at {Origin}: {Message}",origin,e.Message);return null;
+            LogKitUnreadable(e.GetType().Name, (int?)(e as HttpRequestException)?.StatusCode);
+            return null;
         }
     }
     public async Task<byte[]?> DownloadAsync(string url,CancellationToken ct)
     {
-        var origin=options.Value.PlatformBaseUrl??options.Value.BrandBaseUrl;
-        if(origin is null||!Uri.TryCreate(url,UriKind.Absolute,out var u)||u.Authority!=new Uri(origin)
-            .Authority||u.Scheme is not("https" or "http"))
+        if (options.Value.BrandOrigin is not { } origin
+            || !Uri.TryCreate(url, UriKind.Absolute, out var address)
+            || address.Authority != new Uri(origin).Authority
+            || address.Scheme is not ("https" or "http"))
             return null;
         try
         {
             return await http.GetByteArrayAsync(url,ct);
         }
-        catch(Exception e)when(e is HttpRequestException or TaskCanceledException){return null;}
+        catch(Exception e)when(e.IsFeedFailure(ct)){return null;}
     }
     private static BrandEvent? Event(JsonElement kit)
     {
@@ -96,4 +112,8 @@ public sealed class BrandKit(HttpClient http,IOptions<BlogOptions> options,ILogg
             return null;
         return new(a.GetProperty("name").GetString()??label,label,url,a.GetProperty("endsAt").GetDateTimeOffset());
     }
+
+    [LoggerMessage(EventId = 2201, Level = LogLevel.Warning,
+        Message = "Brand kit unreadable ({ExceptionType}, status {StatusCode}); pages keep the blog's own identity")]
+    private partial void LogKitUnreadable(string exceptionType, int? statusCode);
 }

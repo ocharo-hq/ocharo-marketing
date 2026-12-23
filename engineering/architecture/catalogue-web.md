@@ -25,6 +25,10 @@ The legacy gallery remains available when an older release has no named catalogu
 Live catalogue routes re-read the active release and send `Cache-Control: no-store`.
 Withdrawn or wrong-language named routes return 404.
 
+`hreflang` links and the language switcher lead to the same piece, collection, section, edition or PDF page in another
+language, matched by id in that language's release because slugs differ. A language without that page has no `hreflang`
+link; its switcher entry leads to the collection or edition the page belongs to, or else to the catalogue's front page.
+
 ## Screens
 
 Primary target: phone. Public readers also support tablet and desktop.
@@ -57,7 +61,8 @@ The canonical designer preview and public product flow share these layout choice
 - From 768px: image/copy columns at 1.15:1; grid pages use two product columns.
 - From 1024px: editorial image/copy columns at 1.5:1, grid theme at 1:1; grid pages use three columns.
 - Spread lead-image height caps at 700px, secondary images at 360px; collages cap at 450px.
-- Paper `#f6f0e5`, ink `#302b25`, muted text `#847562`, rules `#d1c3af`.
+- Paper `#f6f0e5`, ink `#302b25`, muted text `#6e604d` (4.5:1 or more on paper and on the image ground `#eee6d8`),
+  rules `#d1c3af`.
 
 The editor uses container breakpoints to represent the selected viewport. The public reader uses
 viewport breakpoints and adds buyer navigation, product links, share actions and optional PDF links.

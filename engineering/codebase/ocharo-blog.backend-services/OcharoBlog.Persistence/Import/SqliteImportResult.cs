@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace OcharoBlog.Persistence.Import;
 
 /// <summary>What one <c>import-sqlite</c> run did: the <c>import-result</c> line's content.</summary>
@@ -17,7 +19,12 @@ public sealed record SqliteImportResult(
     string? Source,
     string? Reason,
     IReadOnlyList<SqliteImportTableResult> Tables,
-    IReadOnlyList<string> Retired);
+    IReadOnlyList<string> Retired)
+{
+    /// <summary>What correcting the copied rows changed, by key: for the human report, never the result line.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> Corrections { get; init; } = [];
+}
 
 /// <summary>One table's digests on both sides.</summary>
 /// <param name="Table">The table in the <c>blog</c> schema.</param>

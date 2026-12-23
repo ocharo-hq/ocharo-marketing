@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
+using OcharoBlog.Api.Blog.Requests;
 using OcharoBlog.Application.Blog.Commands;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Queries;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
+using OcharoBlog.Domain.Blog.Constants;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Web.ExceptionHandling.Extensions;
 
@@ -24,9 +26,9 @@ public sealed class BlogAdminController(ISender sender) : ControllerBase
     }
 
     [HttpPut("topics/{key}")]
-    public async Task<IActionResult> SaveTopic(string key, TopicDocument topic, CancellationToken ct)
+    public async Task<IActionResult> SaveTopic(string key, SaveTopicApiRequest request, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new TopicSaveCommand { Topic = topic with { Key = key } }, ct);
+        var result = await sender.SendAsync(request.ToCommand(key), ct);
 
         return result.Match<IActionResult>(ok => Ok(ok.Data), fail => this.ToProblem(fail.Error));
     }
@@ -65,11 +67,13 @@ public sealed class BlogAdminController(ISender sender) : ControllerBase
     {
         var result = await sender.SendAsync(new MediaGetAllQuery(), ct);
 
-        return result.Match<IActionResult>(ok => Ok(ok.Data.Select(View)), fail => this.ToProblem(fail.Error));
+        return result.Match<IActionResult>(
+            ok => Ok(ok.Data.Select(MediaView.From)),
+            fail => this.ToProblem(fail.Error));
     }
 
     [HttpPost("media")]
-    [RequestSizeLimit(21 * 1024 * 1024)]
+    [RequestSizeLimit(MediaBounds.UploadRequestMaxBytes)]
     public async Task<IActionResult> Upload([FromForm] IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -78,7 +82,7 @@ public sealed class BlogAdminController(ISender sender) : ControllerBase
         var command = new MediaUploadCommand { Bytes = buffer.ToArray(), FileName = file.FileName };
         var result = await sender.SendAsync(command, ct);
 
-        return result.Match<IActionResult>(ok => Ok(View(ok.Data)), fail => this.ToProblem(fail.Error));
+        return result.Match<IActionResult>(ok => Ok(MediaView.From(ok.Data)), fail => this.ToProblem(fail.Error));
     }
 
     [HttpGet("brand")]
@@ -97,6 +101,7 @@ public sealed class BlogAdminController(ISender sender) : ControllerBase
         return result.Match<IActionResult>(ok => Ok(ok.Data), fail => this.ToProblem(fail.Error));
     }
 
+    /// <summary>Answers a static copy of the blog; one export is built at a time.</summary>
     [HttpGet("export/site.zip")]
     public async Task<IActionResult> Export(CancellationToken ct)
     {
@@ -110,18 +115,25 @@ public sealed class BlogAdminController(ISender sender) : ControllerBase
     [HttpGet("/media/{sha256}")]
     public Task<IActionResult> Original(string sha256, CancellationToken ct)
     {
-        return ServeAsync(sha256, false, ct);
+        return ServeAsync(sha256, null, ct);
     }
 
     [HttpGet("/media/{sha256}/preview")]
     public Task<IActionResult> Preview(string sha256, CancellationToken ct)
     {
-        return ServeAsync(sha256, true, ct);
+        return ServeAsync(sha256, MediaPreview.WidestWidth, ct);
     }
 
-    private async Task<IActionResult> ServeAsync(string sha256, bool preview, CancellationToken ct)
+    /// <summary>Serves a narrower web copy; a width no copy exists in answers 404.</summary>
+    [HttpGet("/media/{sha256}/preview/{width:int}")]
+    public async Task<IActionResult> Preview(string sha256, int width, CancellationToken ct)
     {
-        var result = await sender.SendAsync(new MediaContentGetQuery { Sha256 = sha256, Preview = preview }, ct);
+        return MediaPreview.Widths.Contains(width) ? await ServeAsync(sha256, width, ct) : NotFound();
+    }
+
+    private async Task<IActionResult> ServeAsync(string sha256, int? width, CancellationToken ct)
+    {
+        var result = await sender.SendAsync(new MediaContentGetQuery { Sha256 = sha256, Width = width }, ct);
 
         return result.Match<IActionResult>(ok => Serve(ok.Data.Content), fail => this.ToProblem(fail.Error));
     }
@@ -131,28 +143,10 @@ public sealed class BlogAdminController(ISender sender) : ControllerBase
         // An image Editorial does not hold answers the same bare 404 as any other missing public resource.
         if (opened is null)
             return NotFound();
-        // EditorialAccessMiddleware decides public or private on every request, so a redirect to a Files link is never
-        // cached: the next request decides again and gets a fresh link.
-        if (opened.Location is { } location)
-        {
-            Response.Headers.CacheControl = "no-store";
-            return Redirect(location.AbsoluteUri);
-        }
-        Response.Headers.CacheControl = "public, max-age=31536000, immutable";
-        return File(opened.Content!, opened.ContentType);
-    }
-
-    private static MediaView View(MediaBlobRecord r)
-    {
-        return new(
-            r.Sha256,
-            r.FileName,
-            r.ContentType,
-            r.ByteLength,
-            r.Width,
-            r.Height,
-            $"/media/{r.Sha256}",
-            MediaPreview.Exists(r) ? $"/media/{r.Sha256}/preview" : null);
+        // Who may see an image is decided on every request, so EditorialHttpBoundaryMiddleware sends no-store.
+        return opened.Location is { } location
+            ? Redirect(location.AbsoluteUri)
+            : File(opened.Content!, opened.ContentType);
     }
 
     public sealed record SettingsInput(SiteSettings Settings, int ExpectedRevision);

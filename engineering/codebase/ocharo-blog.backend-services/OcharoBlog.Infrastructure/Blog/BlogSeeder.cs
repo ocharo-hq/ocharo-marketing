@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OcharoBlog.Application.Blog;
+using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
@@ -35,15 +36,10 @@ public sealed class BlogSeeder(IBlogRepository repository, IMediaStore media, Si
             JsonSerializer.Deserialize<JournalSeed>(await File.ReadAllBytesAsync(file, ct), SeedJson)
                 ?? throw new InvalidOperationException("Empty seed.");
 
-        for (var i = 0; i < seed.Topics.Count; i++)
-        {
-            var t = seed.Topics[i];
-            var topic = new TopicDocument(t.Key, t.Name, t.Short, t.Description, i);
-            await repository.SaveTopicAsync(
-                new TopicRecord { Key = t.Key, SortOrder = i, Json = BlogJson.Write(topic) },
-                ct);
-        }
-
+        var topics = seed.Topics
+            .Select((t, i) => new TopicDocument(t.Key, t.Name, t.Short, t.Description, i))
+            .Select(t => new TopicRecord { Key = t.Key, SortOrder = t.SortOrder, Json = BlogJson.Write(t) })
+            .ToList();
         var images = new Dictionary<string, string>();
         async Task<string?> ImageAsync(string? name)
         {
@@ -59,6 +55,7 @@ public sealed class BlogSeeder(IBlogRepository repository, IMediaStore media, Si
         }
 
         var now = time.GetUtcNow();
+        var articles = new List<ArticleRecord>();
         for (var i = 0; i < seed.Stories.Count; i++)
         {
             var s = seed.Stories[i];
@@ -85,8 +82,7 @@ public sealed class BlogSeeder(IBlogRepository repository, IMediaStore media, Si
                 // Preserve the journal's reading order: the first story is the newest.
                 PublishedAt = now.AddMinutes(-i),
             };
-            var record = ArticleService.ToRecord(Guid.NewGuid(), document, 1, now, now);
-            (await repository.InsertArticleAsync(record, "Imported from the standalone journal", ct)).ValueOrThrow();
+            articles.Add(ArticleService.ToRecord(Guid.NewGuid(), document, 1, now, now));
         }
 
         var current = await settings.GetAsync(ct);
@@ -97,7 +93,14 @@ public sealed class BlogSeeder(IBlogRepository repository, IMediaStore media, Si
             BandSha256 = await ImageAsync(seed.Assets?.Band),
             FeaturedSlug = seed.Stories.FirstOrDefault()?.Slug,
         };
-        (await settings.SaveAsync(seeded, current.Revision, ct)).ValueOrThrow();
+        // One save: a boot that fails before it leaves the blog empty, so the next one seeds it whole.
+        var model = new BlogSeedModel(
+            topics,
+            articles,
+            "Imported from the standalone journal",
+            new SiteSettingsRecord { Id = SiteSettingsService.SettingsId, Json = BlogJson.Write(seeded) },
+            current.Revision);
+        (await repository.InsertSeedAsync(model, ct)).ValueOrThrow();
         logger.LogInformation(
             "Seeded blog: {Topics} topics, {Stories} stories, {Images} images",
             seed.Topics.Count,

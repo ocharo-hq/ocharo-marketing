@@ -13,7 +13,7 @@ internal sealed class MediaContentGetQueryHandler(IMediaStore media)
     /// <inheritdoc />
     public async ValueTask<AppResult<MediaOpening>> HandleAsync(MediaContentGetQuery request, CancellationToken ct)
     {
-        var content = await media.OpenAsync(request.Sha256, request.Preview, ct);
+        var content = await media.OpenAsync(request.Sha256, request.Width, ct);
 
         return AppResult<MediaOpening>.Ok(new MediaOpening(content));
     }

@@ -1,30 +1,17 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using OcharoBlog.Api.Blog;
-using OcharoBlog.Application.Blog;
 using OcharoBlog.Application.Blog.Repositories;
 using OcharoBlog.Application.Blog.Services;
-using OcharoBlog.Domain.Blog;
 using OcharoBlog.Infrastructure.Blog;
 using WoD.Sdk.Beta.Be.Identity.Core.Organizations;
 using WoD.Sdk.Beta.Be.Identity.CurrentPrincipal;
 
 namespace OcharoBlog.Api.Access;
 
-/// <summary>
-/// Admits a session to the private routes only as a member of the bound organization (<c>Blog:OrganizationId</c>): the
-/// session's active organization must be it and carry a role there. Reads need the membership, writes
-/// <see cref="EditorialIdentity.EditPermission"/>, approval actions <see cref="EditorialIdentity.ApprovePermission"/>
-/// too.
-/// Runs after the BFF, which resolves the session and checks its <c>X-Csrf-Token</c>; technical, public and session
-/// routes
-/// pass untouched, and so does media the public site shows: the settings' images, published covers and the published
-/// brand logo. Controllers read the admitted person from <c>Ocharo.CanApprove</c>, <c>Ocharo.OrganizationId</c> and
-/// <c>Ocharo.UserId</c>.
-/// A live export also admits a service token with <see cref="EditorialAccess.ExportScope"/>, setting no person.
-/// </summary>
+/// <summary>Admits a member of <c>Blog:OrganizationId</c> to the private routes their role covers.</summary>
+/// <remarks>Runs after the BFF; the controllers read the admitted person from the <c>Ocharo.*</c> items.</remarks>
 public sealed class EditorialAccessMiddleware(RequestDelegate next, IOptions<BlogOptions> options)
 {
     public async Task InvokeAsync(HttpContext context)
@@ -115,39 +102,23 @@ public sealed class EditorialAccessMiddleware(RequestDelegate next, IOptions<Blo
         await next(context);
     }
 
-    /// <summary>Holds the cache key of the published brand logo's SHA-256.</summary>
-    private const string BrandLogoCacheKey = "editorial.access.brand-logo";
-
     private static async Task<bool> IsPrivateAsync(HttpContext context, string path, Guid organization)
     {
         if (!EditorialAccess.IsMediaRoute(path)) return EditorialAccess.IsPrivateRoute(path);
-        var sha = path.Split('/').ElementAtOrDefault(2);
-        var site =
-            await context.RequestServices.GetRequiredService<SiteSettingsService>().GetAsync(context.RequestAborted);
-        if (new[] { site.Settings.LogoSha256, site.Settings.HeroSha256, site.Settings.BandSha256 }.Contains(sha))
-            return false;
-        var articles =
-            await context.RequestServices.GetRequiredService<IBlogRepository>()
-                .GetArticlesAsync(context.RequestAborted);
-        if (articles.Where(article => article.Status == "published")
-            .Select(article => BlogJson.Read<ArticleDocument>(article.Json))
-            .Any(document => document.Cover?.MediaSha256 == sha)) return false;
 
-        // The published brand logo stands in for the settings' logo on every page (SiteService.BrandedAsync), and
-        // Brand's
-        // own feed discloses it. Asking Brand costs a call, so a member, whom the session checks admit anyway, never
-        // waits on it, and every page's logo request shares one answer a minute (ten seconds while Brand gives none).
+        // An original keeps its metadata, such as where a photograph was taken, so only a web copy is ever public.
+        if (EditorialAccess.PreviewedImage(path) is not { } sha) return true;
+
+        // The session checks admit a member to every image, so asking who else may see it would be wasted.
         if (EditorialIdentity.IsMember(context.User, organization)) return true;
-        var logo =
-            await context.RequestServices.GetRequiredService<IMemoryCache>()
-                .GetOrCreateAsync(BrandLogoCacheKey, async entry =>
-        {
-            var kit = await context.RequestServices.GetRequiredService<IBrandKit>().GetAsync(context.RequestAborted);
-            entry.AbsoluteExpirationRelativeToNow =
-                kit?.LogoSha256 is null ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(1);
-            return kit?.LogoSha256;
-        });
-        return sha is null || logo != sha;
+
+        var services = context.RequestServices;
+        if (await services.GetRequiredService<IBlogRepository>().IsMediaPublicAsync(sha, context.RequestAborted))
+            return false;
+
+        // The published brand logo stands in for the settings' logo on every page, and Brand's own feed discloses it.
+        var kit = await services.GetRequiredService<IBrandKit>().GetAsync(context.RequestAborted);
+        return kit?.LogoSha256 != sha;
     }
 
     private static Task ProblemAsync(HttpContext context, int status, string title, string code) =>

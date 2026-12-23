@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using OcharoBlog.Domain.Blog;
+using OcharoBlog.Domain.Blog.Constants;
+using OcharoBlog.Persistence.Blog;
 
 namespace OcharoBlog.Persistence;
 
@@ -14,6 +16,7 @@ public sealed class OcharoBlogDbContext(DbContextOptions<OcharoBlogDbContext> op
 {
     public DbSet<ArticleRecord> Articles => Set<ArticleRecord>();
     public DbSet<ArticleRevisionRecord> ArticleRevisions => Set<ArticleRevisionRecord>();
+    public DbSet<ArticleSlugRecord> ArticleSlugs => Set<ArticleSlugRecord>();
     public DbSet<TopicRecord> Topics => Set<TopicRecord>();
     public DbSet<SiteSettingsRecord> Settings => Set<SiteSettingsRecord>();
     public DbSet<MediaBlobRecord> MediaBlobs => Set<MediaBlobRecord>();
@@ -34,19 +37,33 @@ public sealed class OcharoBlogDbContext(DbContextOptions<OcharoBlogDbContext> op
         {
             e.ToTable("articles");
             e.HasKey(x => x.Id);
+            e.Property(x => x.Slug).HasMaxLength(KeyBounds.SlugMaxLength);
+            e.Property(x => x.Topic).HasMaxLength(KeyBounds.TopicKeyMaxLength);
             e.Property(x => x.Json).IsRequired().HasColumnType("jsonb");
             e.Property(x => x.Revision).IsConcurrencyToken();
+            // PostgreSQL computes these from the story, so EF reads them back and never writes one.
+            foreach (var column in ArticleColumns.Computed)
+                e.Property<string?>(column).ValueGeneratedOnAddOrUpdate();
         });
         modelBuilder.Entity<ArticleRevisionRecord>(e =>
         {
             e.ToTable("article_revisions");
             e.HasKey(x => x.Id);
             e.Property(x => x.Json).HasColumnType("jsonb");
+            e.HasOne<ArticleRecord>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ArticleSlugRecord>(e =>
+        {
+            e.ToTable("article_slugs");
+            e.HasKey(x => x.Slug);
+            e.HasOne<ArticleRecord>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<TopicRecord>(e =>
         {
             e.ToTable("topics");
             e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(KeyBounds.TopicKeyMaxLength);
+            e.Property(x => x.Revision).IsConcurrencyToken();
             e.Property(x => x.Json).HasColumnType("jsonb");
         });
         modelBuilder.Entity<SiteSettingsRecord>(e =>
@@ -71,6 +88,7 @@ public sealed class OcharoBlogDbContext(DbContextOptions<OcharoBlogDbContext> op
         {
             e.ToTable("media_blobs");
             e.HasKey(x => x.Sha256);
+            e.Property(x => x.FileName).HasMaxLength(KeyBounds.FileNameMaxLength);
         });
     }
 

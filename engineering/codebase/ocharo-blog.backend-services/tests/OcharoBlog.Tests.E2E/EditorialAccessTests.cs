@@ -106,6 +106,9 @@ public sealed class EditorialAccessTests
     public async Task PublicSite_ShouldAnswerAnonymously(string path)
     {
         await using var harness = new BlogHarness();
+        // The sitemap exists only once the site has an address.
+        using var owner = harness.Client();
+        await PublicContent.SetAddressAsync(owner);
         using var client = harness.Anonymous();
 
         ((await client.GetAsync(path)).StatusCode).Should().Be(HttpStatusCode.OK);
@@ -128,9 +131,11 @@ public sealed class EditorialAccessTests
         published.Should().NotBeEmpty();
         foreach (var path in published)
         {
-            using var response = await anonymous.GetAsync(path);
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-            response.Headers.CacheControl!.NoStore.Should().BeTrue();
+            using var preview = await anonymous.GetAsync(path + "/preview");
+            using var original = await anonymous.GetAsync(path);
+            preview.StatusCode.Should().Be(HttpStatusCode.OK);
+            preview.Headers.CacheControl!.NoStore.Should().BeTrue();
+            original.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
 
         using var form = new MultipartFormDataContent();

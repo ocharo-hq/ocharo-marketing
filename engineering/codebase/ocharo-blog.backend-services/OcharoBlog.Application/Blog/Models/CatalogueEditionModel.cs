@@ -1,12 +1,26 @@
+using OcharoBlog.Application.Blog.Enums;
+
 namespace OcharoBlog.Application.Blog.Models;
 
-/// <summary>A single public release read. Products and its fixed-page edition share the same release
-/// boundary.</summary>
+/// <summary>Represents one read of the released catalogue, all of it from the same release.</summary>
+/// <param name="Products">The released products.</param>
+/// <param name="Edition">The release's fixed-page edition.</param>
+/// <param name="AvailableLocales">The languages the release is published in.</param>
+/// <param name="Catalogues">The release's named catalogues.</param>
+/// <param name="Status">What the read learned about the release.</param>
 public sealed record CatalogueSnapshot(
     IReadOnlyList<CatalogueProduct> Products,
     CatalogueEdition? Edition = null,
     IReadOnlyList<string>? AvailableLocales = null,
-    IReadOnlyList<CatalogueCollection>? Catalogues = null);
+    IReadOnlyList<CatalogueCollection>? Catalogues = null,
+    CatalogueReleaseStatus Status = CatalogueReleaseStatus.Available)
+{
+    /// <summary>Gets the read of a catalogue with no release.</summary>
+    public static CatalogueSnapshot NotReleased { get; } = new([], Status: CatalogueReleaseStatus.NotReleased);
+
+    /// <summary>Gets the read of a release that could not be read.</summary>
+    public static CatalogueSnapshot Unavailable { get; } = new([], Status: CatalogueReleaseStatus.Unavailable);
+}
 
 /// <summary>Platform-owned, explicitly released presentation. Marketing does not author or mutate its pages.</summary>
 public sealed record CatalogueEdition(string Id, string BrandId, string SourceDesignId, int SourceRevision,

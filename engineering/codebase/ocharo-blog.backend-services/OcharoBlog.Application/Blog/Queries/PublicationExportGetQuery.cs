@@ -4,7 +4,7 @@ using WoD.Sdk.Beta.Be.Mediator.Result;
 namespace OcharoBlog.Application.Blog.Queries;
 
 /// <summary>Represents a query to get a static copy of a public app as a zip archive.</summary>
-public sealed record PublicationExportGetQuery : IQuery<AppResult<byte[]>>
+public sealed record PublicationExportGetQuery : IQuery<AppResult<Stream>>
 {
     /// <summary>Gets the app: <c>atlas</c>, <c>wear</c> or <c>catalogue</c>.</summary>
     public required string Publication { get; init; }

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
-using System.Xml.Linq;
+using OcharoBlog.Application.Blog.Enums;
 using OcharoBlog.Application.Blog.Models;
 using OcharoBlog.Application.Blog.Services;
 using OcharoBlog.Domain.Blog;
@@ -17,12 +17,13 @@ public sealed record SiteModel(
     IReadOnlyList<TopicDocument> Topics,
     IReadOnlyList<ArticleDocument> Stories,
     IReadOnlyDictionary<string, CatalogueProduct> Products,
-    Func<string, string> MediaUrl,
-    DateTimeOffset GeneratedAt,
+    SiteImages Images,
     string Language = "en",
     IReadOnlyList<ArticleDocument>? Editions = null,
     IReadOnlyList<string>? AvailableLanguages = null,
-    BrandEvent? Event = null);
+    BrandEvent? Event = null,
+    CatalogueReleaseStatus CatalogueStatus = CatalogueReleaseStatus.Available,
+    IReadOnlyDictionary<string, DateTimeOffset>? UpdatedAt = null);
 
 /// <summary>
 /// Server-side renderer for the public blog, ported from the approved static journal layout (same markup and CSS
@@ -148,6 +149,18 @@ public sealed class SiteRenderer(SiteModel site)
         ["ru"] = "Русский"
     };
 
+    /// <summary>Holds the widest a card shows its cover, in CSS pixels.</summary>
+    private const int CardImageWidth = 480;
+
+    /// <summary>Holds the widest the home page shows its hero, in CSS pixels.</summary>
+    private const int HeroImageWidth = 700;
+
+    /// <summary>Holds the widest the home page shows its band, in CSS pixels.</summary>
+    private const int BandImageWidth = 800;
+
+    /// <summary>Holds the widest a story shows its cover, in CSS pixels.</summary>
+    private const int CoverImageWidth = 810;
+
     private SiteSettings S => site.Settings;
 
     private string Lang => site.Language;
@@ -179,22 +192,29 @@ public sealed class SiteRenderer(SiteModel site)
             ? all.Where(s => s.TranslationKey == key).ToList()
             : [story];
 
+    private DateTimeOffset? UpdatedAt(ArticleDocument story)
+    {
+        return site.UpdatedAt is { } all && all.TryGetValue(story.Slug, out var at) ? at : null;
+    }
+
     private string Head(
         string title,
         string description,
         string canonicalPath,
         bool preview = false,
         IReadOnlyList<(string Lang, string Path)>? alternates = null,
-        bool indexable = true)
+        bool indexable = true,
+        ArticleDocument? story = null)
     {
         var robots = S.NoIndex || preview || !indexable ? "<meta name=\"robots\" content=\"noindex,nofollow\">" : "";
-        var origin = S.BaseUrl ?? "";
-        var canonical = S.BaseUrl is not null && !preview && indexable
-            ? $"<link rel=\"canonical\" href=\"{E(origin + canonicalPath)}\">"
-            : "";
-        var hreflang = alternates is { Count: > 1 } && !preview && indexable
-            ? string.Concat(alternates.Select(a =>
-                $"<link rel=\"alternate\" hreflang=\"{a.Lang}\" href=\"{E(origin + a.Path)}\">"))
+        var origin = !preview && indexable ? S.BaseUrl : null;
+        var canonical = origin is null ? "" : $"<link rel=\"canonical\" href=\"{E(origin + canonicalPath)}\">";
+        // Search engines read absolute alternates only, so there are none until the site has an address.
+        var hreflang = origin is not null && alternates is { Count: > 1 }
+            ? string.Concat(alternates.Where(a => a.Lang == "en")
+                .Select(a => (Lang: "x-default", a.Path))
+                .Concat(alternates)
+                .Select(a => $"<link rel=\"alternate\" hreflang=\"{a.Lang}\" href=\"{E(origin + a.Path)}\">"))
             : "";
         var feed =
             $"<link rel=\"alternate\" type=\"application/rss+xml\" title=\"{E(S.Title)}\" href=\"{P}/feed.xml\">";
@@ -202,16 +222,34 @@ public sealed class SiteRenderer(SiteModel site)
             + $"content=\"width=device-width,initial-scale=1\">" +
             $"<title>{E(title)} — {E(S.Title)}</title><meta name=\"description\" "
                 + $"content=\"{E(description)}\">{robots}{canonical}{hreflang}{feed}" +
-            $"<meta property=\"og:title\" content=\"{E(title)}\"><meta property=\"og:description\" "
-                + $"content=\"{E(description)}\"><meta property=\"og:type\" content=\"article\">" +
-            "<meta name=\"theme-color\" content=\"#f8f7f3\"><link rel=\"stylesheet\" href=\"/boot-splash.css\">"
-                + "<link rel=\"stylesheet\" href=\"/site.css\">" +
-            "<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml,%3Csvg "
-                + "xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' "
-                + "fill='%23dd492f'/%3E%3Ctext x='16' y='24' font-family='Georgia' font-size='27' "
-                + "text-anchor='middle' fill='white'%3EO%3C/text%3E%3C/svg%3E\">" +
+            Metadata(title, description, origin, canonicalPath, story).Render() +
+            $"<link rel=\"stylesheet\" href=\"{SiteTheme.BootSplash.At("/boot-splash.css")}\">"
+                + $"<link rel=\"stylesheet\" href=\"{SiteTheme.Blog.At("/site.css")}\">" +
+            SiteIcon.Render("f8f7f3", "dd492f") +
             $"</head><body><a class=\"skip\" href=\"#main\">{E(T("skip"))}</a>" +
             (preview ? $"<div class=\"preview-banner\" role=\"status\">{E(T("preview"))}</div>" : "");
+    }
+
+    /// <summary>Describes a page to search engines and link previews; a page without a cover shows the hero.</summary>
+    private PageMetadata Metadata(
+        string title,
+        string description,
+        string? origin,
+        string path,
+        ArticleDocument? story)
+    {
+        var url = origin is null ? null : origin + path;
+        var (sha, alt) = story?.Cover is { } cover ? (cover.MediaSha256, cover.Alt) : (S.HeroSha256, S.HeroAlt);
+        var image = origin is null || sha is null ? null : origin + site.Images.Url(sha);
+        return new PageMetadata(title, description, S.Title, Lang, url)
+        {
+            Type = story is null ? "website" : "article",
+            ImageUrl = image,
+            ImageAlt = alt,
+            StructuredData = story is null || url is null
+                ? null
+                : StructuredData.Article(story, url, story.Cover is null ? null : image, UpdatedAt(story)),
+        };
     }
 
     /// <summary>Header with topics and a language switcher (same page when an edition exists, else that language's
@@ -219,7 +257,7 @@ public sealed class SiteRenderer(SiteModel site)
     private string Header(string active = "", IReadOnlyList<(string Lang, string Path)>? alternates = null)
     {
         var logo = S.LogoSha256 is { } sha
-            ? $"<img src=\"{E(site.MediaUrl(sha))}\" alt=\"Ocharo\" width=\"162\" height=\"60\">"
+            ? $"<img src=\"{E(site.Images.SmallUrl(sha))}\" alt=\"Ocharo\" width=\"162\" height=\"60\">"
             : "<span class=\"footer-brand\">Ocharo</span>";
         var topics = string.Concat(site.Topics.Select(t =>
             $"<a href=\"{TopicLink(t)}\"{(active == t.Key ? " aria-current=\"page\"" : "")}>"
@@ -262,8 +300,7 @@ public sealed class SiteRenderer(SiteModel site)
 
     private string CardVisual(ArticleDocument story) =>
         story.Cover is { } cover
-            ? $"<img src=\"{E(site.MediaUrl(cover.MediaSha256))}\" alt=\"{E(cover.Alt)}\" loading=\"lazy\" "
-                + $"width=\"1086\" height=\"1448\">"
+            ? site.Images.Tag(cover.MediaSha256, cover.Alt, CardImageWidth, "loading=\"lazy\"")
             : $"<span class=\"cover-format\">{E(story.Format ?? TopicShort(story))}</span><span "
                 + $"class=\"cover-prompt\">{E(story.CardPrompt ?? story.Title)}</span><span class=\"cover-blog\">"
                 + $"{E(S.Title)}</span>";
@@ -291,8 +328,8 @@ public sealed class SiteRenderer(SiteModel site)
         var selection =
             site.Topics.SelectMany(t => stories.Where(s => s.Topic == t.Key && s != featured).Take(3)).ToList();
         var hero = S.HeroSha256 is { } heroSha
-            ? $"<img src=\"{E(site.MediaUrl(heroSha))}\" alt=\"{E(S.HeroAlt)}\" width=\"1122\" height=\"1402\" "
-                + $"fetchpriority=\"high\"><span class=\"image-label\">{E(T("visual"))}</span>"
+            ? site.Images.Tag(heroSha, S.HeroAlt, HeroImageWidth, "fetchpriority=\"high\"")
+                + $"<span class=\"image-label\">{E(T("visual"))}</span>"
             : featured is null ? "" : CardVisual(featured);
         var featuredHtml = featured is null ? "" :
             $"<section class=\"featured\" aria-labelledby=\"feature-title\"><a class=\"featured-image\" "
@@ -308,8 +345,8 @@ public sealed class SiteRenderer(SiteModel site)
             ? $"<section class=\"pattern-note\" aria-label=\"{E(clothTopic.In(Lang).Name)}\"><div><p "
                 + $"class=\"eyebrow\">{E(clothTopic.In(Lang).Short)}</p><h2>{T("pattern")}</h2>" +
               $"<a class=\"text-link\" href=\"{TopicLink(clothTopic)}\">{E(T("thread"))} {Arrow}</a></div><div>"
-                  + $"<img src=\"{E(site.MediaUrl(bandSha))}\" alt=\"{E(S.BandAlt)}\" loading=\"lazy\" "
-                  + $"width=\"3200\" height=\"660\"><p class=\"visual-note\">{E(T("visual"))}</p></div></section>"
+                  + site.Images.Tag(bandSha, S.BandAlt, BandImageWidth, "loading=\"lazy\"")
+                  + $"<p class=\"visual-note\">{E(T("visual"))}</p></div></section>"
             : "";
         var alternates = PageAlternates("/");
         return Head(S.HomeTitle, S.HomeDescription, Home_(), alternates: alternates) + Header(alternates: alternates) +
@@ -404,8 +441,8 @@ public sealed class SiteRenderer(SiteModel site)
         body.Append($"<p class=\"draft-note\">{E(S.Title)} · {E(S.EditionNote)}</p>");
 
         var cover = story.Cover is { } c
-            ? $"<figure class=\"article-cover {E(c.CardClass ?? "")}\"><div class=\"cover-surface\"><img "
-                + $"src=\"{E(site.MediaUrl(c.MediaSha256))}\" alt=\"{E(c.Alt)}\" width=\"1086\" height=\"1448\">"
+            ? $"<figure class=\"article-cover {E(c.CardClass ?? "")}\"><div class=\"cover-surface\">"
+                + site.Images.Tag(c.MediaSha256, c.Alt, CoverImageWidth, "fetchpriority=\"high\"")
                 + $"</div><figcaption>{E(c.Caption)}</figcaption></figure>"
             : "";
         var related = Related(story);
@@ -415,7 +452,7 @@ public sealed class SiteRenderer(SiteModel site)
                 + $"archive-link\" href=\"{ArchiveLink()}\">{E(T("all"))} {Arrow}</a></div>" +
             $"<div class=\"stories-grid\">{string.Concat(related.Select(Card))}</div></section>";
         var published =
-            story.PublishedAt is { } at
+            story.PublishedAt?.ToSiteTime() is { } at
                 ? $"<time datetime=\"{at:yyyy-MM-dd}\">{at.ToString("d MMMM yyyy", CultureFor(Lang))}</time>"
                 : "";
         var editions = EditionsOf(story).Select(e => (e.Language, StoryLink(e))).ToList();
@@ -424,7 +461,8 @@ public sealed class SiteRenderer(SiteModel site)
             story.SeoDescription ?? story.Excerpt ?? "",
             StoryLink(story),
             preview,
-            editions)
+            editions,
+            story: story)
             + Header(story.Topic, editions) +
             $"<main id=\"main\" class=\"article-main\"><a class=\"back-link\" href=\"{ArchiveLink()}\">"
                 + $"{BackArrow} {E(T("all"))}</a><article><header class=\"article-heading\">" +
@@ -486,60 +524,19 @@ public sealed class SiteRenderer(SiteModel site)
     /// <see cref="SiteSettings.BaseUrl"/>).</summary>
     public string Feed()
     {
-        var origin = S.BaseUrl ?? "";
-        XNamespace atom = "http://www.w3.org/2005/Atom";
-        var channel = new XElement("channel",
-            new XElement("title", S.Title),
-            new XElement("link", origin + Home_()),
-            new XElement("description", S.HomeDescription),
-            new XElement("language", Lang),
-            new XElement("lastBuildDate", site.GeneratedAt.ToString("R", CultureInfo.InvariantCulture)),
-            new XElement(
-                atom + "link",
-                new XAttribute("href", origin + $"{P}/feed.xml"),
-                new XAttribute("rel", "self"),
-                new XAttribute("type", "application/rss+xml")),
-            site.Stories.Take(50).Select(s => new XElement("item",
-                new XElement("title", s.Title),
-                new XElement("link", origin + StoryLink(s)),
-                new XElement(
-                    "guid",
-                    new XAttribute("isPermaLink", origin.Length > 0 ? "true" : "false"),
-                    origin + StoryLink(s)),
-                new XElement("description", s.Excerpt ?? ""),
-                new XElement("category", TopicOf(s).In(Lang).Name),
-                s.PublishedAt is { } at
-                    ? new XElement("pubDate", at.ToString("R", CultureInfo.InvariantCulture))
-                    : null)));
-        var rss =
-            new XElement(
-                "rss",
-                new XAttribute("version", "2.0"),
-                new XAttribute(XNamespace.Xmlns + "atom", atom),
-                channel);
-        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" + rss.ToString(SaveOptions.DisableFormatting);
+        var items = site.Stories.Select(s =>
+            new RssItem(s.Title, StoryLink(s), s.Excerpt, TopicOf(s).In(Lang).Name, s.PublishedAt, UpdatedAt(s)));
+        return new RssChannel(S.Title, S.HomeDescription, Lang, S.BaseUrl, Home_(), $"{P}/feed.xml", items).Render();
     }
 
-    /// <summary>Every language's pages; English pages always, other languages when they have published
-    /// stories.</summary>
-    public string Sitemap(IReadOnlyList<string> languages)
+    /// <summary>Renders the crawl rules the settings ask for.</summary>
+    /// <param name="settings">The site settings.</param>
+    /// <returns>The text of <c>robots.txt</c>.</returns>
+    public static string Robots(SiteSettings settings)
     {
-        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
-        var origin = S.BaseUrl ?? "";
-        var all = site.Editions ?? site.Stories;
-        var paths = languages.SelectMany(l =>
-                new[] { $"{SiteLanguages.Prefix(l)}/", $"{SiteLanguages.Prefix(l)}/journal/" }
-                    .Concat(site.Topics.Select(t => $"{SiteLanguages.Prefix(l)}/topics/{t.Key}/")))
-            .Concat(all.Select(StoryLink));
-        var urlset =
-            new XElement(
-                ns + "urlset",
-                paths.Select(p => new XElement(ns + "url", new XElement(ns + "loc", origin + p))));
-        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" + urlset.ToString(SaveOptions.DisableFormatting);
-    }
+        if (settings.NoIndex) return "User-agent: *\nDisallow: /\n";
 
-    public string Robots() =>
-        S.NoIndex
-            ? "User-agent: *\nDisallow: /\n"
-            : $"User-agent: *\nAllow: /\n{(S.BaseUrl is null ? "" : $"Sitemap: {S.BaseUrl}/sitemap.xml\n")}";
+        var sitemap = settings.BaseUrl is { } origin ? $"Sitemap: {origin}/sitemap.xml\n" : "";
+        return "User-agent: *\nAllow: /\n" + sitemap;
+    }
 }

@@ -19,13 +19,18 @@ public interface IMediaStore
         MediaEditRecord edit,
         CancellationToken ct);
 
-    /// <summary>Opens a stored file for a media route: a Files link to redirect to, or local bytes; null when unknown.
-    /// A call WoD Files refuses leaves through the SDK's error bridge.</summary>
-    Task<MediaContent?> OpenAsync(string sha256, bool preview, CancellationToken ct);
+    /// <summary>Opens a stored file for a media route: a Files link to redirect to, or bytes, or none.</summary>
+    /// <param name="sha256">The file's SHA-256.</param>
+    /// <param name="width">One of <see cref="MediaPreview.Widths"/> for a WebP copy; none for the original.</param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<MediaContent?> OpenAsync(string sha256, int? width, CancellationToken ct);
 
-    /// <summary>Reads a stored file's bytes on the server, for editing and static exports: the original, or its WebP
-    /// preview; null when unknown or gone.</summary>
-    Task<(MediaBlobRecord Record, Stream Content)?> ReadAsync(string sha256, bool preview, CancellationToken ct);
+    /// <summary>Reads a stored file's bytes on the server; none when they are gone.</summary>
+    /// <param name="record">The stored file.</param>
+    /// <param name="width">One of <see cref="MediaPreview.Widths"/> for a WebP copy; none for the original.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <remarks>Asks no database, so several reads may run at once.</remarks>
+    Task<Stream?> ReadAsync(MediaBlobRecord record, int? width, CancellationToken ct);
 
     /// <summary>Records another Ocharo app's WoD Files file under its SHA-256 by attaching Editorial's reference to
     /// it, with no bytes downloaded or uploaded (research/files-adoption.md #11). A row that already has a file id is
@@ -47,12 +52,14 @@ public sealed record MediaContent(MediaBlobRecord Record, string ContentType, Ur
     public static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(15);
 }
 
-/// <summary>Whether a stored image has a web preview.</summary>
+/// <summary>The web copies of a stored image: WebP, upright and without the original's metadata.</summary>
 public static class MediaPreview
 {
-    /// <summary>A local file has one once its preview was written; a file in WoD Files always has one, as a
-    /// variant.</summary>
-    public static bool Exists(MediaBlobRecord record) => record.PreviewPath is not null || record.FileId is not null;
+    /// <summary>Holds the width of the copy a page shows when no narrower one fits, in pixels.</summary>
+    public const int WidestWidth = 1400;
+
+    /// <summary>Holds the widths a copy exists in, narrowest first; the sizes WoD Files names s2, s4 and s5.</summary>
+    public static IReadOnlyList<int> Widths { get; } = [480, 900, WidestWidth];
 }
 
 /// <summary>Read-only access to the Ocharo Catalogue public feed; an unavailable catalogue yields an empty
@@ -61,8 +68,21 @@ public interface ICatalogueFeed
 {
     Task<IReadOnlyList<CatalogueProduct>> GetProductsAsync(CancellationToken ct);
 
-    /// <summary>One release-consistent read, including an optional fixed-page edition.</summary>
+    /// <summary>Reads the release afresh, so a withdrawal shows at once.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="locale">The content language to read the release in.</param>
+    /// <returns>The release; its status tells a withdrawn one from one that could not be read.</returns>
     Task<CatalogueSnapshot> GetCatalogueAsync(CancellationToken ct, string locale = "en");
+
+    /// <summary>Reads the release as it stood within the last minute.</summary>
+    /// <param name="locale">The content language to read the release in.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The release; its status tells a withdrawn one from one that could not be read.</returns>
+    /// <remarks>Never use for a catalogue route, which must show a withdrawal at once.</remarks>
+    Task<CatalogueSnapshot> GetRecentCatalogueAsync(string locale, CancellationToken ct)
+    {
+        return GetCatalogueAsync(ct, locale);
+    }
 
     /// <summary>Downloads a catalogue image (for static export); null when unavailable.</summary>
     Task<byte[]?> DownloadAsync(string url, CancellationToken ct);
@@ -83,6 +103,9 @@ public sealed record BrandEvent(string Name, string Label, string Url, DateTimeO
 /// <summary>Read-only access to the Ocharo Brand service; null when it is not configured or unreachable.</summary>
 public interface IBrandKit
 {
+    /// <summary>Reads the published brand kit as it stood within the last minute.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The published kit, or <c>null</c> when Brand is not configured or cannot be read.</returns>
     Task<BrandSnapshot?> GetAsync(CancellationToken ct);
 
     /// <summary>Downloads a brand file (the logo is copied into the blog's media store when it cannot be referenced in
