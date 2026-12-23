@@ -1,10 +1,13 @@
 using System.Reflection;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using OcharoMarketing.Api.Core;
 using OcharoMarketing.Api.Core.Errors;
+using OcharoMarketing.Api.Core.Json;
 using OcharoMarketing.Api.Import;
 using OcharoMarketing.Api.Inquiries.RateLimits;
 using OcharoMarketing.Application.Assets.Repositories;
@@ -274,6 +277,10 @@ public static partial class HostConfiguration
     private static WebApplicationBuilder AddMarketing(this WebApplicationBuilder builder)
     {
         builder.Services.AddScoped<IWriteOperationRepository, WriteOperationRepository>();
+        builder.Services.AddPeriodicJob<IWriteOperationRepository>(
+            "marketing-write-operations",
+            (operations, ct) => operations.DeleteExpiredAsync(ct),
+            options => options.Interval = TimeSpan.FromDays(1));
         builder.Services.AddScoped<IMarketingRepository, MarketingRepository>();
         builder.Services.AddScoped<IProductRepository, ProductRepository>();
         builder.Services.AddScoped<IPostRepository, PostRepository>();
@@ -487,8 +494,24 @@ public static partial class HostConfiguration
         builder.Services.AddSingleton<IErrorHttpStatusCodeMapper, MarketingErrorHttpStatusCodeMapper>();
         builder.Services.AddSingleton<IAppErrorProblemDetailsFactory, MarketingProblemDetailsFactory>();
         builder.Services.AddExceptionMappingRule<MarketingExceptionMappingRule>();
-        builder.Services.AddControllersWithSdkJson();
+        builder.Services.AddControllersWithSdkJson().AddJsonOptions(
+            options => options.JsonSerializerOptions.Converters.Add(new StorableTextJsonConverter()));
+        builder.Services.PostConfigure<ApiBehaviorOptions>(ExplainUnreadBody);
         return builder;
+    }
+
+    /// <summary>Leaves only the reason in the answer to an unread body, not that its parameter is missing.</summary>
+    private static void ExplainUnreadBody(ApiBehaviorOptions options)
+    {
+        var answer = options.InvalidModelStateResponseFactory;
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            if (context.ModelState.Keys.Any(key => key.StartsWith('$')))
+                foreach (var body in context.ActionDescriptor.Parameters
+                    .Where(parameter => parameter.BindingInfo?.BindingSource == BindingSource.Body))
+                    context.ModelState.Remove(body.Name);
+            return answer(context);
+        };
     }
 
     /// <summary>Configures the request boundary: the response headers and the same-origin write check.</summary>

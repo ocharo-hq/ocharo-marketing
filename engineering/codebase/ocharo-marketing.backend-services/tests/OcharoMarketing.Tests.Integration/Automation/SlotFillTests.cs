@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using OcharoMarketing.Application.Automation.Commands;
 using OcharoMarketing.Application.Automation.Enums;
 using OcharoMarketing.Application.Automation.Models;
+using OcharoMarketing.Application.Core;
 using OcharoMarketing.Domain.Core.Enums;
 using OcharoMarketing.Domain.Products.Enums;
 using OcharoMarketing.Infrastructure.Automation.CommandHandlers;
@@ -39,7 +40,7 @@ public sealed class SlotFillTests : IAsyncLifetime
         var reports = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
         {
             await using var request = _harness.NewPass();
-            return await request.Automation.FillAsync(14, default);
+            return await request.FillAsync();
         }));
 
         reports.Sum(x => x.Planned.Length).Should().Be(4);
@@ -61,7 +62,7 @@ public sealed class SlotFillTests : IAsyncLifetime
             .Should().ThrowExactlyAsync<AppException>();
         await lease!.DisposeAsync();
         await lease.DisposeAsync();
-        var report = await request.Automation.FillAsync(14, default);
+        var report = await request.FillAsync();
 
         other.Should().NotBeNull();
         ErrorStatus.Of(refused.Which).Should().Be(409);
@@ -84,7 +85,7 @@ public sealed class SlotFillTests : IAsyncLifetime
 
         var report = isAskedByAPerson
             ? await AskAsync(pass)
-            : await pass.Automation.FillAsync(14, default);
+            : await pass.FillAsync();
 
         report.Skipped.Should().ContainSingle().Which.Should().StartWith("Edited (telegram):");
         var plan = report.Planned.Should().ContainSingle().Which;
@@ -102,7 +103,7 @@ public sealed class SlotFillTests : IAsyncLifetime
         await pass.Stores.Products.WithdrawAbsentAsync(
             ProductSourceType.Catalogue, [], DateTimeOffset.UtcNow, default);
 
-        var report = await pass.Automation.FillAsync(14, default);
+        var report = await pass.FillAsync();
 
         report.Planned.Should().BeEmpty();
         report.Skipped.Should().ContainSingle().Which.Should().StartWith("Withdrawn (telegram): the catalogue");
@@ -204,7 +205,7 @@ public sealed class SlotFillTests : IAsyncLifetime
         await using var pass = _harness.NewPass();
         await pass.ApprovedDraftAsync("First");
         await pass.ApprovedDraftAsync("Second");
-        Task<SlotFillReport?>? unattended = null;
+        Task<SlotFillOutcomeModel?>? unattended = null;
         // The fill has let its lease go by now, and its plans are not committed yet.
         await using var request = _harness.NewPass(null, new BeforeCommandInterceptor(
             "UPDATE marketing.write_operations",
@@ -217,9 +218,26 @@ public sealed class SlotFillTests : IAsyncLifetime
 
         await AskAsync(request);
 
-        (await unattended!)!.Planned.Should().BeEmpty();
+        (await unattended!)!.PlannedIds.Should().BeEmpty();
         (await pass.Stores.Posts.GetSchedulesAsync(default)).Select(x => x.DraftId)
             .Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task Report_ShouldNameTheSkippedPostsAsTheyStand_FromTheirIdsAlone()
+    {
+        await using var pass = _harness.NewPass();
+        await pass.SetAsync(x => x with { Slots = [] });
+        var deleted = await pass.ApprovedDraftAsync("Private words");
+        await pass.ApprovedDraftAsync("Kept");
+        var outcome = await pass.Automation.FillAsync(14, default);
+        await pass.Stores.Posts.DeleteDraftAsync(deleted.Id, default);
+
+        var report = await pass.Automation.ReportAsync(outcome, default);
+
+        MarketingJson.Write(outcome).Should().NotContain("Private words");
+        report.Planned.Should().BeEmpty();
+        report.Skipped.Should().Equal("A deleted post (telegram): no free slot.", "Kept (telegram): no free slot.");
     }
 
     /// <summary>Fills two weeks as a person's request does: all of it in one transaction.</summary>

@@ -22,11 +22,11 @@ internal sealed class CatalogueFeedClient(HttpClient http, MarketingOptions opti
     /// <summary>Reads the products published in one language.</summary>
     /// <param name="locale">The language.</param>
     /// <param name="ct">Token to cancel the read.</param>
-    public async Task<Result<IReadOnlyList<CatalogueFeedItemModel>>> ReadAsync(LocaleType locale, CancellationToken ct)
+    public async Task<Result<CatalogueFeedModel>> ReadAsync(LocaleType locale, CancellationToken ct)
     {
         var origin = options.CatalogueBaseUrl?.TrimEnd('/');
         if (string.IsNullOrWhiteSpace(origin))
-            return Result<IReadOnlyList<CatalogueFeedItemModel>>.Fail(
+            return Result<CatalogueFeedModel>.Fail(
                 MarketingErrors.Conflict(
                     ConflictReasonConstants.NotConfigured,
                     "The catalogue address is not set (Marketing:CatalogueBaseUrl)."));
@@ -37,11 +37,11 @@ internal sealed class CatalogueFeedClient(HttpClient http, MarketingOptions opti
                 new Uri($"{origin}{FeedPath}?locale={locale.ToText()}"),
                 MaximumFeedBytes,
                 ct);
-            return Result<IReadOnlyList<CatalogueFeedItemModel>>.Ok(CatalogueFeedParser.Parse(feed));
+            return Result<CatalogueFeedModel>.Ok(CatalogueFeedParser.Parse(feed));
         }
         catch (Exception exception) when (!ct.IsCancellationRequested && IsReadFailure(exception))
         {
-            return Result<IReadOnlyList<CatalogueFeedItemModel>>.Fail(
+            return Result<CatalogueFeedModel>.Fail(
                 MarketingErrors.Refused(
                     $"Ocharo Catalogue could not be read at {origin} ({Reason(exception)}). Check that it runs."));
         }
@@ -54,20 +54,22 @@ internal sealed class CatalogueFeedClient(HttpClient http, MarketingOptions opti
         var feeds = await Task.WhenAll(Enum.GetValues<LocaleType>().Select(locale => ReadAsync(locale, ct)));
         var ids = new HashSet<string>(StringComparer.Ordinal);
         string? gap = null;
-        foreach (var feed in feeds)
+        var isWithdrawn = true;
+        foreach (var answer in feeds)
         {
-            if (feed.IsFailure(out var error, out var items))
+            if (answer.IsFailure(out var error, out var feed))
             {
                 gap ??= error.Message;
                 continue;
             }
 
-            ids.UnionWith(items.Select(item => item.ProductId).OfType<string>());
-            if (items.Any(item => item.ProductId is null)) gap ??= "The catalogue listed a product without an id.";
+            isWithdrawn &= feed.IsWithdrawn;
+            ids.UnionWith(feed.Items.Select(item => item.ProductId).OfType<string>());
+            if (feed.Items.Any(item => item.ProductId is null)) gap ??= "The catalogue listed a product without an id.";
         }
 
-        // A catalogue that lists nothing at all is taken for an outage, never for a brand that sells nothing.
-        if (ids.Count == 0) gap ??= "The catalogue listed no products.";
+        // A catalogue that lists nothing is taken for an outage, unless it says that its release was withdrawn.
+        if (ids.Count == 0 && !isWithdrawn) gap ??= "The catalogue listed no products.";
         return new CatalogueListingModel { ProductIds = ids, Gap = gap };
     }
 

@@ -115,8 +115,11 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
             await Service(db).VerifyAsync(connection, default);
         var revision = (await repository.FindConnectionAsync(connection, default))!.Revision;
         return await Service(
-            db).QueueAsync(plan.Id, new(1, connection, revision, Guid.NewGuid().ToString()), default);
+            db).QueueAsync(plan.Id, new(1, connection, revision, Guid.NewGuid().ToString(), plan.ScheduledAt), default);
     }
+
+    private static QueuePublicationInput Input(ScheduleModel plan, string? operationId = null) =>
+        new(1, "telegram", 1, operationId ?? Guid.NewGuid().ToString(), plan.ScheduledAt);
 
     [Fact]
     public async Task Queue_ShouldNotActivateOldPlans_WhenCredentialsAppearWhilePublishingIsDisabled()
@@ -126,7 +129,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await Service(db).VerifyAsync("telegram", default);
         configuration["Marketing:EnableLivePublishing"] = "false";
         await FluentActions
-            .Awaiting(() => Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, Guid.NewGuid().ToString()), default))
+            .Awaiting(() => Service(db).QueueAsync(plan.Id, Input(plan), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
         configuration["Marketing:EnableLivePublishing"] = "true";
@@ -143,10 +146,10 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await using var db = database.NewContext();
         var plan = await PlanAsync(db);
         var operation = await QueueAsync(db, plan);
-        var same = await Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, operation.Id), default);
+        var same = await Service(db).QueueAsync(plan.Id, Input(plan, operation.Id), default);
         same.Id.Should().Be(operation.Id);
         await FluentActions
-            .Awaiting(() => Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, Guid.NewGuid().ToString()), default))
+            .Awaiting(() => Service(db).QueueAsync(plan.Id, Input(plan), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
         var draft = (await new PostRepository(db).FindDraftAsync(plan.DraftId, default))!;
@@ -179,7 +182,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         await repository.SaveDraftAsync(draft with { Revision = 2 }, 1, default);
         await repository.ApproveDraftAsync(draft.Id, 2, default);
         await FluentActions
-            .Awaiting(() => Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, Guid.NewGuid().ToString()), default))
+            .Awaiting(() => Service(db).QueueAsync(plan.Id, Input(plan), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
     }
@@ -269,7 +272,7 @@ public sealed class DeliveryWorkflowTests : IAsyncLifetime
         ((await Deliveries(db).FindOperationAsync(plan.Id, default))!.Status)
             .Should().Be(PublicationStatus.Held);
         await FluentActions
-            .Awaiting(() => Service(db).QueueAsync(plan.Id, new(1, "telegram", 1, Guid.NewGuid().ToString()), default))
+            .Awaiting(() => Service(db).QueueAsync(plan.Id, Input(plan), default))
             .Should()
             .ThrowExactlyAsync<AppException>();
     }

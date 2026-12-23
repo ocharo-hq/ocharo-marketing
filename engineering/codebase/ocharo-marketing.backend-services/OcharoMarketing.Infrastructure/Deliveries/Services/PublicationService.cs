@@ -175,24 +175,29 @@ public sealed partial class PublicationService(
         if (!Guid.TryParse(input.OperationId, out _))
             throw new AppException(MarketingErrors.Invalid("Provide a new UUID for this explicit queue action."));
         var previous = await delivery.FindOperationAsync(scheduleId, ct);
-        if (previous is not null)
+        if (previous?.Id == input.OperationId)
         {
-            if (previous.Id == input.OperationId
-                && previous.ConnectionId == input.ConnectionId
+            // A repeat finds its delivery, whose time a move since then took along.
+            if (previous.ConnectionId == input.ConnectionId
                 && previous.ConnectionRevision == input.ExpectedConnectionRevision
                 && previous.Snapshot.Draft.Revision == input.ExpectedDraftRevision)
                 return previous;
-            if (previous.Id == input.OperationId)
-                throw new AppException(MarketingErrors.Conflict(
-                    ConflictReasonConstants.OperationReused,
-                    "This operation id already names another delivery. Queue the plan under a new id."));
-            if (!previous.CanQueueAgain)
-                throw new AppException(
-                    MarketingErrors.Conflict(
-                        ConflictReasonConstants.PlanQueued,
-                        "This plan already has a terminal or authorized operation. Create a new plan for another "
-                            + "authorization."));
+            throw new AppException(MarketingErrors.Conflict(
+                ConflictReasonConstants.OperationReused,
+                "This operation id already names another delivery. Queue the plan under a new id."));
         }
+
+        var schedule = await delivery.FindScheduleAsync(scheduleId, ct)
+            ?? throw new AppException(MarketingErrors.NotFound("Plan not found."));
+        // The person authorizes the time they saw, never one a colleague chose since.
+        if (schedule.ScheduledAt.ToUnixTimeMilliseconds() != input.ExpectedScheduledAt.ToUnixTimeMilliseconds())
+            throw new AppException(MarketingErrors.ScheduleChanged(schedule.ScheduledAt));
+        if (previous is { CanQueueAgain: false })
+            throw new AppException(
+                MarketingErrors.Conflict(
+                    ConflictReasonConstants.PlanQueued,
+                    "This plan already has a terminal or authorized operation. Create a new plan for another "
+                        + "authorization."));
         var configured = policy.Destination(input.ConnectionId)
             ?? throw new AppException(
                 MarketingErrors.Conflict(
@@ -214,8 +219,6 @@ public sealed partial class PublicationService(
                     ConflictReasonConstants.ConnectionChanged,
                     "Verify the current account and review its connection revision before queueing."));
         var identity = MarketingJson.Read<DeliveryIdentityModel>(connection.Json);
-        var schedule = await delivery.FindScheduleAsync(scheduleId, ct)
-            ?? throw new AppException(MarketingErrors.NotFound("Plan not found."));
         // A post an operator found unsent is late by nature: it may still go out within the allowed lateness.
         var latest = previous?.Receipt?.Confirmation is { Outcome: ConfirmedOutcomeType.NotSent }
             ? time.GetUtcNow() - publication.CurrentValue.MaximumLateness

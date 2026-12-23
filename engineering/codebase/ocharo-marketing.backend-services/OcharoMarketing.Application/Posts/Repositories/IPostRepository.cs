@@ -10,6 +10,11 @@ public interface IPostRepository
     /// <summary>Lists the drafts nobody archived, last updated first.</summary>
     Task<IReadOnlyList<DraftModel>> GetDraftsAsync(CancellationToken cancellationToken);
 
+    /// <summary>Reads the titles of the named drafts, archived ones included; an unknown id is left out.</summary>
+    Task<IReadOnlyDictionary<string, string>> GetTitlesAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken);
+
     /// <summary>Lists the last updated drafts nobody archived, with the named ones however old.</summary>
     /// <param name="limit">The most drafts taken by their update time.</param>
     /// <param name="draftIds">The drafts to add.</param>
@@ -27,6 +32,11 @@ public interface IPostRepository
 
     Task<DraftModel?> FindDraftAsync(string id, CancellationToken cancellationToken);
     Task<DraftModel?> FindRevisionAsync(string id, int revision, CancellationToken cancellationToken);
+
+    /// <summary>Lists drafts as they were created, in the order named; a deleted one is left out.</summary>
+    Task<IReadOnlyList<DraftModel>> GetFirstRevisionsAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken);
 
     /// <summary>Saves a new draft, or the next revision of one nobody changed or archived meanwhile.</summary>
     /// <param name="draft">The draft at its new revision.</param>
@@ -72,6 +82,11 @@ public interface IPostRepository
 
     /// <summary>Lists every plan by time, each with its draft's title.</summary>
     Task<IReadOnlyList<ScheduleModel>> GetSchedulesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Lists the named plans in that order, each with its draft's title; an unknown id is left out.</summary>
+    Task<IReadOnlyList<ScheduleModel>> GetSchedulesAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken);
 
     /// <summary>Lists the plans latest in time, soonest first, each with its draft's title.</summary>
     Task<IReadOnlyList<ScheduleModel>> GetLatestSchedulesAsync(int limit, CancellationToken cancellationToken);

@@ -51,6 +51,10 @@ internal sealed class DeliveryHarness : IAsyncLifetime
     public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
     public FixedMonitor<PublicationSettings> Publication { get; } = new(new PublicationSettings());
     public ScriptedAssets Assets { get; } = new();
+
+    /// <summary>Gets or sets the image service a test puts in place of the scripted images.</summary>
+    public Func<OcharoMarketingDbContext, IAssetService>? RealAssets { get; set; }
+
     public ScriptedPublisher Telegram { get; } = new("telegram");
     public ScriptedPublisher X { get; } = new("x");
     public ScriptedVerifier TelegramVerifier { get; } = new("telegram", "123", "-1001") { Username = "ocharo_test" };
@@ -79,7 +83,7 @@ internal sealed class DeliveryHarness : IAsyncLifetime
             Deliveries(db),
             new PostRepository(db),
             new ProductRepository(db),
-            Assets,
+            RealAssets?.Invoke(db) ?? Assets,
             new Connections(),
             TestDeliveryPolicy.Create(Configuration, TelegramOptions, XOptions),
             Publication,
@@ -146,7 +150,7 @@ internal sealed class DeliveryHarness : IAsyncLifetime
         var revision = (await Deliveries(db).FindConnectionAsync(connection, default))!.Revision;
         return await Service(db).QueueAsync(
             plan.Id,
-            new(1, connection, revision, Guid.NewGuid().ToString()),
+            new(1, connection, revision, Guid.NewGuid().ToString(), plan.ScheduledAt),
             default);
     }
 

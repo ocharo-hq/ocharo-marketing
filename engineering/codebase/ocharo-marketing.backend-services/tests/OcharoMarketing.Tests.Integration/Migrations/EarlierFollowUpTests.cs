@@ -52,6 +52,47 @@ public sealed class EarlierFollowUpTests : IAsyncLifetime
         await FollowUpAsync("same-words", 2);
     }
 
+    [Theory]
+    [InlineData("other-words", "same-other-wo")]
+    [InlineData("first-words", "same-first-wo")]
+    public async Task Adopt_ShouldKeepEveryFollowUp_WhenOneReferenceIsRepeatedMoreThanOnce(string words, string home)
+    {
+        await SubmitAsync("first-words");
+        await AdoptAsync();
+        await SubmitAsync(words, note: "First call");
+        await AdoptAsync();
+        await SubmitAsync(words, note: "Second call");
+        await AdoptAsync();
+        await SubmitAsync(words, note: "Third call");
+
+        (await AdoptAsync()).Should().Be(1);
+
+        (await TextAsync(Enquiries)).Should().Be($"same first-words 1 -, {home} {words} 2 2:First call, "
+            + $"{home}-2 {words} 2 2:Second call, {home}-3 {words} 2 2:Third call");
+        await SubmitAsync(words);
+        (await AdoptAsync()).Should().Be(0, "a repeat nobody followed up tells nothing new");
+        (await TextAsync("SELECT count(*)::text FROM marketing.metadata")).Should().Be("0");
+        await FollowUpAsync(home, 2);
+        await FollowUpAsync($"{home}-3", 2);
+    }
+
+    [Fact]
+    public async Task Rollback_ShouldKeepEveryFollowUp_ForTheNextApply()
+    {
+        foreach (var note in new[] { "First call", "Second call", "Third call" })
+        {
+            await SubmitAsync("words", note);
+            await AdoptAsync();
+        }
+        var kept = await TextAsync(Enquiries);
+
+        await MarketingMigrations.RollBackAsync(database.ConnectionString, 2);
+        var (exit, output, error) = await MarketingMigrations.ApplyAsync(database.ConnectionString);
+
+        exit.Should().Be(0, output + error);
+        (await TextAsync(Enquiries)).Should().Be(kept).And.Contain("same-words-2 words 2 2:Third call");
+    }
+
     /// <summary>Follows an enquiry up as an operator does on the new image.</summary>
     private async Task FollowUpAsync(string id, int revision)
     {

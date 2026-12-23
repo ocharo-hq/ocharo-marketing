@@ -65,7 +65,7 @@ public sealed partial class AutomationRunner(
                 {
                     if (await automation.TryFillAsync(settings.AutoFillDays, ct) is not { } fill) return;
                     await repository.UpdateRunAsync(
-                        done => done with { LastFillAt = now, LastFillPlanned = fill.Planned.Length },
+                        done => done with { LastFillAt = now, LastFillPlanned = fill.PlannedIds.Length },
                         ct);
                 },
                 failed => failed with { LastFillAt = now },

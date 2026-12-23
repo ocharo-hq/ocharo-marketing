@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using OcharoMarketing.Application.Core;
 using OcharoMarketing.Application.Providers;
 
 namespace OcharoMarketing.Infrastructure.Providers;
@@ -101,18 +103,35 @@ internal static class ProviderHttpTransport
         }
     }
 
+    /// <summary>Reads a text, without the characters that cannot be stored; none when it is no text.</summary>
     internal static string? Text(JsonElement element, string property)
         => element.ValueKind == JsonValueKind.Object &&
            element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() : null;
+            ? StorableText.Clean(Read(value)) : null;
 
+    private static string Read(JsonElement value)
+    {
+        try { return value.GetString()!; }
+        // The parser reads no half of a surrogate pair; the rest of a paid text must not be lost with it.
+        catch (InvalidOperationException) { return JsonText.Unescape(JsonMarshal.GetRawUtf8Value(value)[1..^1]); }
+    }
+
+    /// <summary>Reads an id as it stands; none for one that cannot be read or kept.</summary>
     internal static string? Id(JsonElement element, string property)
     {
         if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out var value))
             return null;
-        var text = value.ValueKind == JsonValueKind.String ? value.GetString()
-            : value.ValueKind == JsonValueKind.Number ? value.GetRawText() : null;
-        return !string.IsNullOrWhiteSpace(text) && text.Length <= 200 && !text.Any(char.IsControl) ? text : null;
+        try
+        {
+            var text = value.ValueKind == JsonValueKind.String ? value.GetString()
+                : value.ValueKind == JsonValueKind.Number ? value.GetRawText() : null;
+            return !string.IsNullOrWhiteSpace(text) && text.Length <= 200 && !text.Any(char.IsControl) ? text : null;
+        }
+        catch (InvalidOperationException)
+        {
+            // It holds half of a surrogate pair.
+            return null;
+        }
     }
 
     private static ProviderHttpReply InvalidSuccess(bool sideEffect, string? requestId)

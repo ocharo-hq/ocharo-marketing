@@ -33,8 +33,9 @@ public sealed class BlogStoryService(
         XDocument feed;
         try
         {
-            await using var stream = await http.GetStreamAsync($"{origin}/feed.xml", ct);
-            feed = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
+            // Read whole first, so the client's timeout covers the body too: a parser that waits takes no token.
+            using var body = new MemoryStream(await http.GetByteArrayAsync($"{origin}/feed.xml", ct), false);
+            feed = await XDocument.LoadAsync(body, LoadOptions.None, ct);
         }
         catch (Exception exception) when (!ct.IsCancellationRequested
             && exception is HttpRequestException or OperationCanceledException or IOException or XmlException)

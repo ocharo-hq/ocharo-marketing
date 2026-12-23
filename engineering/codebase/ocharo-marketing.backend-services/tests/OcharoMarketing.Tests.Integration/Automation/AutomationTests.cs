@@ -170,7 +170,7 @@ public sealed class AutomationTests : IAsyncLifetime
             },
             default);
 
-        var first = await automation.FillAsync(14, default);
+        var first = await automation.ReportAsync(await automation.FillAsync(14, default), default);
         var second = await automation.FillAsync(14, default);
         var schedules = await stores.Posts.GetSchedulesAsync(default);
 
@@ -178,7 +178,7 @@ public sealed class AutomationTests : IAsyncLifetime
         plan.Channel.Should().Be(ChannelType.Telegram);
         plan.Status.Should().Be(ScheduleStatus.Planned);
         first.Skipped.Should().Contain(s => s.Contains("instagram"));
-        second.Planned.Should().BeEmpty();
+        second.PlannedIds.Should().BeEmpty();
         schedules.Should().NotContain(s => s.DraftId == unapproved.Id);
         (TimeZoneInfo.ConvertTime(plan.ScheduledAt, TimeZoneInfo.FindSystemTimeZoneById("Asia/Tashkent")).Hour)
             .Should()

@@ -372,6 +372,8 @@ CREATE TABLE IF NOT EXISTS {{schema}}.announced_stories (
 -- One row per write a client named with an id of its own, so a request sent again after a lost answer creates nothing
 -- twice and pays for nothing twice. `running` outside its own transaction is a paid call; one older than its lease, and
 -- `unknown`, is one whose outcome is lost. The id counts within the organization the person is signed in to.
+-- `result_json` keeps the ids of what the write made, never its words; only a paid text, which has no other home, is
+-- kept itself. The host deletes completed rows after 30 days; the other two stay, as a person may still ask about them.
 CREATE TABLE IF NOT EXISTS {{schema}}.write_operations (
     organization_id UUID        NOT NULL,
     id              UUID        NOT NULL,
@@ -405,8 +407,11 @@ UPDATE {{schema}}.drafts SET updated_at = 'epoch' WHERE json ->> 'updatedAt' IS 
 -- Locks assets before drafts, as a save does, and each in id order.
 CREATE OR REPLACE FUNCTION {{schema}}.adopt_earlier_rows() RETURNS INTEGER LANGUAGE plpgsql AS $$
 DECLARE
-    adopted INTEGER;
-    homes   JSONB; -- the reference each enquiry had -> the one it is kept under, null for a dropped repeat
+    adopted INTEGER := 0;
+    homes   JSONB := '{}'; -- the reference each enquiry had -> the one it is kept under, null for a dropped repeat
+    earlier RECORD;
+    home    TEXT;
+    number  INTEGER;
 BEGIN
     WITH stale AS (
         SELECT id FROM {{schema}}.assets
@@ -435,35 +440,43 @@ BEGIN
     WHERE kind = 'card' AND status NOT IN ('queued', 'running') AND payload_json ->> 'html' IS NOT NULL;
 
     -- Read from the deleted row, so a change made meanwhile is never lost. A repeat of an enquiry already taken over
-    -- is dropped; other words under a used reference, or a repeat followed up since, keep a reference of their own.
-    WITH taken AS (
+    -- is dropped; other words under a used reference, or a repeat followed up since, get the next free reference:
+    -- `<reference>-<fingerprint's first 8>`, then the same with `-2`, `-3` and so on.
+    FOR earlier IN
         DELETE FROM {{schema}}.metadata WHERE starts_with(id, 'inquiry:')
         RETURNING substring(id FROM 9) AS reference, json
-    ),
-    fresh AS (
-        SELECT reference, CASE WHEN kept.id IS NULL THEN reference
-            ELSE reference || '-' || left(json ->> 'fingerprint', 8) END AS id, json
-        FROM taken LEFT JOIN {{schema}}.inquiries AS kept ON kept.id = taken.reference
-        WHERE kept.id IS NULL OR kept.fingerprint <> json ->> 'fingerprint' OR (json ->> 'revision')::INTEGER > 1
-    ),
-    added AS (
-        INSERT INTO {{schema}}.inquiries (id, fingerprint, name, contact_method, contact, message, source_path,
-            product_id, is_product_unverified, has_consent, status, revision, note, assigned_to, follow_up_at,
-            next_step, created_at, updated_at)
-        SELECT id, json ->> 'fingerprint', json ->> 'name', json ->> 'contactMethod', json ->> 'contact',
-            json ->> 'message', json ->> 'sourcePath', json ->> 'productId', FALSE, (json ->> 'consent')::BOOLEAN,
-            json ->> 'status', (json ->> 'revision')::INTEGER, json ->> 'note', json ->> 'assignedTo',
-            (json ->> 'followUpAt')::TIMESTAMPTZ, json ->> 'nextStep', (json ->> 'createdAt')::TIMESTAMPTZ,
-            (json ->> 'updatedAt')::TIMESTAMPTZ
-        FROM fresh
-        ON CONFLICT (id) DO NOTHING
-        RETURNING id
-    )
-    SELECT count(added.id), jsonb_object_agg(taken.reference, added.id)
-    INTO adopted, homes
-    FROM taken
-    LEFT JOIN fresh ON fresh.reference = taken.reference
-    LEFT JOIN added ON added.id = fresh.id;
+    LOOP
+        home := earlier.reference;
+        number := 0;
+        LOOP
+            INSERT INTO {{schema}}.inquiries (id, fingerprint, name, contact_method, contact, message, source_path,
+                product_id, is_product_unverified, has_consent, status, revision, note, assigned_to, follow_up_at,
+                next_step, created_at, updated_at)
+            SELECT home, json ->> 'fingerprint', json ->> 'name', json ->> 'contactMethod', json ->> 'contact',
+                json ->> 'message', json ->> 'sourcePath', json ->> 'productId', FALSE, (json ->> 'consent')::BOOLEAN,
+                json ->> 'status', (json ->> 'revision')::INTEGER, json ->> 'note', json ->> 'assignedTo',
+                (json ->> 'followUpAt')::TIMESTAMPTZ, json ->> 'nextStep', (json ->> 'createdAt')::TIMESTAMPTZ,
+                (json ->> 'updatedAt')::TIMESTAMPTZ
+            FROM (SELECT earlier.json) AS taken
+            ON CONFLICT (id) DO NOTHING;
+            IF FOUND THEN
+                adopted := adopted + 1;
+                EXIT;
+            END IF;
+
+            IF (earlier.json ->> 'revision')::INTEGER = 1 AND EXISTS (SELECT FROM {{schema}}.inquiries
+                WHERE id = home AND fingerprint = earlier.json ->> 'fingerprint') THEN
+                home := NULL;
+                EXIT;
+            END IF;
+
+            number := number + 1;
+            home := earlier.reference || '-' || left(earlier.json ->> 'fingerprint', 8)
+                || CASE WHEN number = 1 THEN '' ELSE '-' || number END;
+        END LOOP;
+
+        homes := homes || jsonb_build_object(earlier.reference, home);
+    END LOOP;
 
     -- A follow-up goes where its enquiry went, never to another one that holds the same reference.
     WITH taken AS (

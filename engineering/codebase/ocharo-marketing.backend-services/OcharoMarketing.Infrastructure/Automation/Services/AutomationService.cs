@@ -99,13 +99,13 @@ public sealed partial class AutomationService(
     /// <summary>Plans approved drafts into the next free slots of each of their channels.</summary>
     /// <param name="days">How many days ahead to plan.</param>
     /// <param name="ct">Token to stop the fill.</param>
-    public async Task<SlotFillReport> FillAsync(int days, CancellationToken ct) =>
+    public async Task<SlotFillOutcomeModel> FillAsync(int days, CancellationToken ct) =>
         await TryFillAsync(days, ct) ?? throw new AppException(MarketingErrors.WorkspaceBusy());
 
     /// <summary>Plans approved drafts into free slots; null while another fill runs.</summary>
     /// <param name="days">How many days ahead to plan.</param>
     /// <param name="ct">Token to stop the fill.</param>
-    public async Task<SlotFillReport?> TryFillAsync(int days, CancellationToken ct)
+    public async Task<SlotFillOutcomeModel?> TryFillAsync(int days, CancellationToken ct)
     {
         if (days is < 1 or > 60) throw new AppException(MarketingErrors.Invalid("Plan between 1 and 60 days ahead."));
 
@@ -128,8 +128,8 @@ public sealed partial class AutomationService(
             .Where(product => product.WithdrawnAt is not null)
             .Select(product => product.Id)
             .ToHashSet();
-        var planned = new List<ScheduleModel>();
-        var skipped = new List<string>();
+        var planned = new List<string>();
+        var skipped = new List<SkippedSlotModel>();
         var drafts = (await posts.GetDraftsAsync(ct))
             .Where(d => d.ApprovedRevision == d.Revision)
             .OrderBy(d => d.UpdatedAt);
@@ -139,13 +139,13 @@ public sealed partial class AutomationService(
             if (covered.Contains((draft.Id, channel))) continue;
             if (withdrawn.Contains(draft.ProductId))
             {
-                skipped.Add($"{draft.Title} ({channel.ToText()}): the catalogue no longer lists its product.");
+                skipped.Add(Skip(draft, channel, "the catalogue no longer lists its product."));
                 continue;
             }
 
             if (!free.TryGetValue(channel, out var queue) || !queue.TryPeek(out var at))
             {
-                skipped.Add($"{draft.Title} ({channel.ToText()}): no free slot.");
+                skipped.Add(Skip(draft, channel, "no free slot."));
                 continue;
             }
 
@@ -156,18 +156,31 @@ public sealed partial class AutomationService(
                     new ScheduleInput(draft.Revision, channel, at),
                     ct);
                 queue.Dequeue();
-                planned.Add(schedule with { DraftTitle = draft.Title });
+                planned.Add(schedule.Id);
                 covered.Add((draft.Id, channel));
             }
             catch (AppException exception)
             {
                 // A draft edited meanwhile keeps its slot free for the next one.
-                skipped.Add($"{draft.Title} ({channel.ToText()}): {exception.Error.Message}");
+                skipped.Add(Skip(draft, channel, exception.Error.Message));
             }
         }
 
-        return new SlotFillReport([.. planned], [.. skipped]);
+        return new SlotFillOutcomeModel { PlannedIds = [.. planned], Skipped = [.. skipped] };
     }
+
+    /// <summary>Tells people what a fill did: its plans and the skipped posts, as they stand now.</summary>
+    public async Task<SlotFillReport> ReportAsync(SlotFillOutcomeModel outcome, CancellationToken ct)
+    {
+        var titles = await posts.GetTitlesAsync([.. outcome.Skipped.Select(x => x.DraftId).Distinct()], ct);
+        return new SlotFillReport(
+            [.. await posts.GetSchedulesAsync(outcome.PlannedIds, ct)],
+            [.. outcome.Skipped.Select(x =>
+                $"{titles.GetValueOrDefault(x.DraftId, "A deleted post")} ({x.Channel.ToText()}): {x.Reason}")]);
+    }
+
+    private static SkippedSlotModel Skip(DraftModel draft, ChannelType channel, string reason) =>
+        new() { DraftId = draft.Id, Channel = channel, Reason = reason };
 
     /// <summary>Creates one draft per product from the locale's caption template, or none if one is refused.</summary>
     public async Task<DraftModel[]> CreateDraftsAsync(BulkDraftInput input, CancellationToken ct)

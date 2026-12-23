@@ -30,8 +30,12 @@ public sealed class FilesAssetService(
     IFileUrlsBroker urls,
     IFileStoreBroker store,
     LocalAssetService local,
-    IOptions<MarketingOptions> options) : IAssetService
+    IOptions<MarketingOptions> options,
+    TimeProvider time) : IAssetService
 {
+    /// <summary>How long one file may take to read, its last byte included.</summary>
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromMinutes(1);
+
     public async Task<PrivateAssetContent> ReadAsync(string id, CancellationToken ct)
     {
         var record = await AssetRules.FindAsync(repository, id, ct);
@@ -145,9 +149,12 @@ public sealed class FilesAssetService(
         AppErrorType.Validation => new AppException(MarketingErrors.Invalid(error.Message)),
         AppErrorType.NotFound => new AppException(MarketingErrors.NotFound("The file is gone from WoD Files.")),
         AppErrorType.ExternalUnavailable =>
-            new AppException(MarketingErrors.Unavailable("WoD Files is unavailable; try again shortly.")),
+            Unreachable(),
         _ => new AppException(MarketingErrors.Refused($"WoD Files refused the call: {error.Message}")),
     };
+
+    private static AppException Unreachable() =>
+        new(MarketingErrors.Unavailable("WoD Files is unavailable; try again shortly."));
 
     /// <summary>Parses a recorded file id; none for a record made before Files.</summary>
     private static FileId? FileOf(string? value) => value is not null && FileId.TryParse(value, out var id) ? id : null;
@@ -197,10 +204,22 @@ public sealed class FilesAssetService(
     /// <summary>Reads a file's bytes from Files, checked against the SHA-256 Marketing recorded.</summary>
     private async Task<byte[]> ReadFileAsync(FileId file, string sha256, AppError damaged, CancellationToken ct)
     {
-        var content = Unwrap(await store.OpenReadAsync(file, null, ct));
-        await using var stream = content.Content;
+        // The Files client's own timeout ends with the headers; a body that stalls must end the read too.
+        using var timeout = new CancellationTokenSource(ReadTimeout, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         using var buffer = new MemoryStream();
-        await stream.CopyToAsync(buffer, ct);
+        try
+        {
+            var content = Unwrap(await store.OpenReadAsync(file, null, deadline.Token));
+            await using var stream = content.Content;
+            await stream.CopyToAsync(buffer, deadline.Token);
+        }
+        catch (Exception exception) when (!ct.IsCancellationRequested
+            && exception is OperationCanceledException or HttpRequestException or IOException)
+        {
+            throw Unreachable();
+        }
+
         var bytes = buffer.ToArray();
         if (AssetRules.Hash(bytes) != sha256) throw new AppException(damaged);
         return bytes;

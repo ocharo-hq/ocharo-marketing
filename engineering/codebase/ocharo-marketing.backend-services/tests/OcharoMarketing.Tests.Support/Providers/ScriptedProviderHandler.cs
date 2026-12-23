@@ -14,9 +14,9 @@ public sealed class ScriptedProviderHandler(Func<HttpRequestMessage, HttpRespons
     public static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
-    /// <summary>An answer whose headers arrive and whose body never ends.</summary>
-    public static HttpResponseMessage Stalled(HttpStatusCode status) =>
-        new(status) { Content = new StreamContent(new StalledStream()) };
+    /// <summary>An answer whose headers and first bytes arrive and whose body never ends.</summary>
+    public static HttpResponseMessage Stalled(HttpStatusCode status, byte[]? first = null) =>
+        new(status) { Content = new StreamContent(new StalledStream(first)) };
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {

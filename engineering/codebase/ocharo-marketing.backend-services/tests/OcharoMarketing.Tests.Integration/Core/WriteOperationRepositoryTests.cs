@@ -148,23 +148,44 @@ public sealed class WriteOperationRepositoryTests : IAsyncLifetime
 
         await RefusedAsync(() => PayAsync(second), ConflictReasonConstants.OperationRunning);
         mayAnswer.SetResult();
+        var paid = await one;
 
-        (await PayAsync(second)).Should().Be(await one);
+        (await PayAsync(second)).Should().Be(paid);
         calls.Should().Be(1);
     }
 
     [Fact]
     public async Task RunPaid_ShouldNeverCallAgain_WhenTheHostStoppedBeforeTheAnswerWasSaved()
     {
+        var isStopped = new TaskCompletionSource();
+        var never = new TaskCompletionSource();
         await using var stopping = database.NewContext(new BeforeCommandInterceptor(
-            "UPDATE marketing.write_operations", () => throw new IOException("The host stopped.")));
+            "UPDATE marketing.write_operations",
+            () =>
+            {
+                isStopped.SetResult();
+                return never.Task;
+            }));
         await using var restarted = database.NewContext();
-        await FluentActions.Awaiting(() => PayAsync(stopping)).Should().ThrowAsync<Exception>();
+        _ = PayAsync(stopping);
+        await isStopped.Task;
 
         await RefusedAsync(() => PayAsync(restarted), ConflictReasonConstants.OperationRunning);
         clock.Advance(TimeSpan.FromMinutes(11));
         await RefusedAsync(() => PayAsync(restarted), ConflictReasonConstants.OperationUnknown);
 
+        calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RunPaid_ShouldAnswerWhatWasPaidFor_WhenItCannotBeStored()
+    {
+        await using var db = database.NewContext(new BeforeCommandInterceptor(
+            "UPDATE marketing.write_operations", () => throw new IOException("The connection broke.")));
+
+        (await PayAsync(db)).Should().Be("answer-1");
+
+        await RefusedAsync(() => PayAsync(db), ConflictReasonConstants.OperationUnknown);
         calls.Should().Be(1);
     }
 

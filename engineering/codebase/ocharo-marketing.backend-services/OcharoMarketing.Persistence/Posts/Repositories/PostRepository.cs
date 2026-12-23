@@ -63,6 +63,11 @@ public sealed class PostRepository(OcharoMarketingDbContext db) : IPostRepositor
         return rows.Select(MarketingJson.Read<DraftModel>).ToArray();
     }
 
+    public async Task<IReadOnlyDictionary<string, string>> GetTitlesAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken ct) =>
+        await DraftRows().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Title ?? "", ct);
+
     public Task<PageDto<DraftModel>> GetDraftPageAsync(
         DraftFilterModel filter,
         IndexedPaginationModel page,
@@ -94,6 +99,17 @@ public sealed class PostRepository(OcharoMarketingDbContext db) : IPostRepositor
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.DraftId == id && x.Revision == revision, ct);
         return row is null ? null : MarketingJson.Read<DraftModel>(row.Json);
+    }
+
+    public async Task<IReadOnlyList<DraftModel>> GetFirstRevisionsAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken ct)
+    {
+        var rows = await db.DraftRevisions
+            .AsNoTracking()
+            .Where(x => ids.Contains(x.DraftId) && x.Revision == 1)
+            .ToDictionaryAsync(x => x.DraftId, x => x.Json, ct);
+        return ids.Where(rows.ContainsKey).Select(id => MarketingJson.Read<DraftModel>(rows[id])).ToArray();
     }
 
     public async Task<DraftModel> SaveDraftAsync(
@@ -259,6 +275,14 @@ public sealed class PostRepository(OcharoMarketingDbContext db) : IPostRepositor
     {
         var rows = await ScheduleRows().OrderBy(x => x.ScheduledAt).ThenBy(x => x.Id).ToListAsync(ct);
         return rows.Select(ToModel).ToArray();
+    }
+
+    public async Task<IReadOnlyList<ScheduleModel>> GetSchedulesAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken ct)
+    {
+        var rows = await ScheduleRows().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        return ids.Where(rows.ContainsKey).Select(id => ToModel(rows[id])).ToArray();
     }
 
     public async Task<IReadOnlyList<ScheduleModel>> GetLatestSchedulesAsync(int limit, CancellationToken ct)

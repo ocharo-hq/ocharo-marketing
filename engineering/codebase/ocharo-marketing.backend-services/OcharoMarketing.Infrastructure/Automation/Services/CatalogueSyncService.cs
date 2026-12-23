@@ -22,7 +22,7 @@ using WoD.Sdk.Beta.Be.Foundation.Results;
 namespace OcharoMarketing.Infrastructure.Automation.Services;
 
 /// <summary>Provides the copy of Ocharo Catalogue's published products that Marketing makes posts from.</summary>
-/// <remarks>The catalogue stays the source of truth; a product it no longer lists is marked withdrawn.</remarks>
+/// <remarks>The catalogue stays the source of truth; a product it no longer lists, or withdrew, is marked so.</remarks>
 public sealed partial class CatalogueSyncService(
     IProductRepository products,
     IAssetRepository storedAssets,
@@ -52,7 +52,7 @@ public sealed partial class CatalogueSyncService(
         var warnings = new List<string>();
         var created = new List<string>();
         int updated = 0, images = 0;
-        foreach (var item in feed)
+        foreach (var item in feed.Items)
         {
             if (await TrySaveAsync(item, warnings, ct) is not { } saved) continue;
             images += saved.StoredImages;
@@ -67,7 +67,8 @@ public sealed partial class CatalogueSyncService(
         }
 
         var withdrawn = await ApplyListingAsync(warnings, ct);
-        return new CatalogueSyncReport(feed.Count, created.Count, updated, images, [.. created], [], [.. warnings])
+        return new CatalogueSyncReport(
+            feed.Items.Count, created.Count, updated, images, [.. created], [], [.. warnings])
         {
             WithdrawnProductIds = [.. withdrawn],
         };

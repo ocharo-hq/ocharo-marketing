@@ -15,12 +15,13 @@ internal sealed class DraftDuplicateCommandHandler(MarketingService posts, IWrit
     /// <inheritdoc />
     public async ValueTask<AppResult<DraftModel>> HandleAsync(DraftDuplicateCommand request, CancellationToken ct)
     {
-        var draft = await operations.RunAsync(
+        var id = await operations.RunAsync(
             request.WriteOperation,
             WriteOperationType.DraftDuplicate,
             request.Id,
-            token => posts.DuplicateAsync(request.Id, token),
+            async token => (await posts.DuplicateAsync(request.Id, token)).Id,
             ct);
+        var draft = (await posts.GetCreatedAsync([id], ct))[0];
 
         return AppResult<DraftModel>.Ok(await posts.ExplainLimitsAsync(draft, ct));
     }

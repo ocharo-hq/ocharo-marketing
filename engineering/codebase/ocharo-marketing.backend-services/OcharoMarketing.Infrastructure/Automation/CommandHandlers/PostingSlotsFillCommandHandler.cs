@@ -17,13 +17,13 @@ internal sealed class PostingSlotsFillCommandHandler(
     /// <inheritdoc />
     public async ValueTask<AppResult<SlotFillReport>> HandleAsync(PostingSlotsFillCommand request, CancellationToken ct)
     {
-        var data = await operations.RunAsync(
+        var outcome = await operations.RunAsync(
             request.WriteOperation,
             WriteOperationType.SlotFill,
             request.Days,
             token => automation.FillAsync(request.Days, token),
             ct);
 
-        return AppResult<SlotFillReport>.Ok(data);
+        return AppResult<SlotFillReport>.Ok(await automation.ReportAsync(outcome, ct));
     }
 }

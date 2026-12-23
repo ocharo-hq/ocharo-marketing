@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using OcharoMarketing.Application.Core;
 using OcharoMarketing.Application.Core.Constants;
@@ -15,10 +17,18 @@ using WoD.Sdk.Beta.Be.Foundation.Errors;
 namespace OcharoMarketing.Persistence.Core.Repositories;
 
 /// <summary>Keeps one row per write a client named, across hosts and restarts.</summary>
-public sealed class WriteOperationRepository(OcharoMarketingDbContext db, TimeProvider time) : IWriteOperationRepository
+public sealed partial class WriteOperationRepository(
+    OcharoMarketingDbContext db,
+    TimeProvider time,
+    ILogger<WriteOperationRepository>? logger = null) : IWriteOperationRepository
 {
+    private readonly ILogger _logger = logger ?? NullLogger<WriteOperationRepository>.Instance;
+
     /// <summary>How long a paid call may take; one that runs longer stopped with its host.</summary>
     internal static readonly TimeSpan Lease = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long a completed write answers its repeats.</summary>
+    internal static readonly TimeSpan Retention = TimeSpan.FromDays(30);
 
     public async Task<T> RunAsync<T>(
         WriteOperationModel operation,
@@ -62,14 +72,30 @@ public sealed class WriteOperationRepository(OcharoMarketingDbContext db, TimePr
         }
         catch (Exception)
         {
-            await Row(operation).ExecuteUpdateAsync(
-                update => update.SetProperty(x => x.Status, WriteOperationStatus.Unknown),
-                CancellationToken.None);
+            await MarkUnknownAsync(operation);
             throw;
         }
 
-        await CompleteAsync(operation, result, CancellationToken.None);
+        try
+        {
+            await CompleteAsync(operation, result, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // The person gets what was paid for all the same; only a repeat has nothing to answer.
+            LogAnswerNotStored(operation.Id, exception.GetType().Name);
+            await TryMarkUnknownAsync(operation);
+        }
+
         return result;
+    }
+
+    public Task<int> DeleteExpiredAsync(CancellationToken ct)
+    {
+        var oldest = time.GetUtcNow().ToUniversalTime() - Retention;
+        return db.WriteOperations
+            .Where(x => x.Status == WriteOperationStatus.Completed && x.StartedAt < oldest)
+            .ExecuteDeleteAsync(ct);
     }
 
     /// <summary>Adds the write's row, waiting a little while its first request holds the same id.</summary>
@@ -120,6 +146,24 @@ public sealed class WriteOperationRepository(OcharoMarketingDbContext db, TimePr
             ct);
     }
 
+    private Task MarkUnknownAsync(WriteOperationModel operation) =>
+        Row(operation).ExecuteUpdateAsync(
+            update => update.SetProperty(x => x.Status, WriteOperationStatus.Unknown),
+            CancellationToken.None);
+
+    /// <summary>Marks a paid call whose answer was not stored; a row left running reads as unknown in time.</summary>
+    private async Task TryMarkUnknownAsync(WriteOperationModel operation)
+    {
+        try
+        {
+            await MarkUnknownAsync(operation);
+        }
+        catch (Exception exception)
+        {
+            LogAnswerNotStored(operation.Id, exception.GetType().Name);
+        }
+    }
+
     private Task<WriteOperationEntity?> FindAsync(WriteOperationModel operation, CancellationToken ct) =>
         Row(operation).AsNoTracking().SingleOrDefaultAsync(ct);
 
@@ -152,4 +196,8 @@ public sealed class WriteOperationRepository(OcharoMarketingDbContext db, TimePr
 
     private static string Fingerprint(WriteOperationType type, object input) => Convert.ToHexStringLower(
         SHA256.HashData(Encoding.UTF8.GetBytes($"{type.ToText()}\n{MarketingJson.Write(input)}")));
+
+    [LoggerMessage(EventId = 2701, Level = LogLevel.Warning,
+        Message = "Paid answer of operation {OperationId} not stored ({ExceptionType}); its repeats are refused")]
+    private partial void LogAnswerNotStored(Guid operationId, string exceptionType);
 }

@@ -101,6 +101,10 @@ internal sealed class AutomationHarness : IAsyncDisposable
         public Task<AutomationSettingsModel> SetAsync(Func<AutomationSettingsModel, AutomationSettingsModel> change) =>
             Automation.SaveAsync(change(AutomationService.Default()), default);
 
+        /// <summary>Fills two weeks of slots and reads what it did.</summary>
+        public async Task<SlotFillReport> FillAsync() =>
+            await Automation.ReportAsync(await Automation.FillAsync(14, default), default);
+
         /// <summary>Saves and approves a Telegram draft.</summary>
         public async Task<DraftModel> ApprovedDraftAsync(string title, string productId = Seed)
         {

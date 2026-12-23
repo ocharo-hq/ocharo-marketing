@@ -56,6 +56,15 @@ public sealed class MarketingService(
         return drafts;
     }
 
+    /// <summary>Lists the drafts one request created, as it created them; refuses when none is left.</summary>
+    public async Task<IReadOnlyList<DraftModel>> GetCreatedAsync(IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        var created = await posts.GetFirstRevisionsAsync(ids, ct);
+        return created.Count > 0
+            ? created
+            : throw new AppException(MarketingErrors.NotFound("The post this request made was deleted."));
+    }
+
     /// <summary>Creates a new draft from another one's current revision, archived or not.</summary>
     public async Task<DraftModel> DuplicateAsync(string id, CancellationToken ct)
     {

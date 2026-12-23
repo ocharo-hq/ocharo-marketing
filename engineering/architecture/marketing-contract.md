@@ -109,11 +109,22 @@ interface GenerationJob {
 | `POST /cards/render` | Same card request + `operationId` → GenerationJob with `kind: 'card'` |
 | `POST /atlas/export` | `{ assetIds: string[] }` → PDF containing exact selected card images; journal metadata outside cards |
 
-`operationId` is a UUID the client makes for one intent and sends again on every retry of it. A repeat gets the first result,
-for a job its present state; `automation/drafts`, `automation/fill` and `blog/stories/draft` take one too. The other answers
-are 409 `operation_reused` (the id names other input), `operation_running` (the first request still runs) and, for
-`assist/text`, `operation_unknown` (the paid answer is lost; nothing runs again under that id). A write that failed left
-nothing, so its id may be sent again.
+`operationId` is a UUID the client makes for one intent and sends again on every retry of it. A repeat gets what the first
+request made: a post as it was made, an image, a plan or a job as it stands now; `automation/drafts`, `automation/fill` and
+`blog/stories/draft` take one too. The other answers are 404 (the post or image was deleted since), 409 `operation_reused`
+(the id names other input), `operation_running` (the first request still runs) and, for `assist/text`, `operation_unknown`
+(the paid answer is lost; nothing runs again under that id). A write that failed left nothing, so its id may be sent again.
+
+What an operation keeps (`marketing.write_operations`):
+
+- The ids of what the write made, the SHA-256 of what was asked, and when: never a caption, a file name, a note or a prompt.
+  Deleting a post or an image therefore leaves none of its words behind. The one text kept is the answer of `assist/text`,
+  which was paid for and has no other home.
+- A completed operation is deleted 30 days after it started, by the host's daily `marketing-write-operations` job; its id
+  then counts as new. One that still runs or whose outcome is unknown stays, without any text: a person may ask about it.
+
+A text with a character PostgreSQL or JSON cannot hold (NUL, half of a surrogate pair) is 400, naming the field and the
+character. In a text that was paid for, such characters are dropped instead.
 
 Every 409 carries a stable `reason`, listed in `ConflictReasonConstants`; `schedule_changed` also carries the plan's present
 `scheduledAt`. `GET /workspace` cuts its drafts and plans to the latest: `totals` counts all of them, and `coverage` names the
@@ -149,7 +160,7 @@ Manual planning remains separate from external authorization. These additive rou
 | Endpoint | Request and response |
 |---|---|
 | `POST /connections/{id}/verify` | Empty body → Connection; explicitly enabled read-only verification |
-| `POST /schedules/{id}/queue` | `{ expectedDraftRevision, connectionId, expectedConnectionRevision, operationId }` → PublicationOperation |
+| `POST /schedules/{id}/queue` | `{ expectedDraftRevision, connectionId, expectedConnectionRevision, expectedScheduledAt, operationId }` → PublicationOperation; 409 `schedule_changed` when the plan stands at another time than the person saw |
 | `GET /schedules/{id}/publication` | PublicationOperation or null; local read only |
 | `POST /schedules/{id}/reconcile` | Empty body → PublicationOperation; explicit bounded read of a known owned final X receipt |
 | `GET /schedules/{id}/metrics` | MetricCache; cached observations only |
@@ -186,7 +197,7 @@ interface MetricCache {
 
 Queueing requires the current approved draft revision, unchanged connection revision, a supported verified destination, and explicit execution flags. The operation stores the entire approved draft plus media hashes and destination identity. Repeated commands reuse their operation identity; a changed command cannot reuse it. Held or revoked operations retain immutable evidence and require a new manual plan for fresh authorization. Cancellation never implies unsending a published post.
 
-The worker claims due operations atomically and persists a dispatch marker before the provider call. Expired or interrupted external dispatch remains unknown; no blind retry claims exactly-once delivery. Global/provider execution switches are rechecked before dispatch/checkpoints. Telegram and X are the initial queue-supported providers. Instagram remains blocked until reviewed JPEG delivery and public media hosting exist; WhatsApp needs its separate consent/template customer-message workflow.
+The worker claims a due operation under its plan's lock, and only at the time and attempt it read: a plan moved meanwhile waits for its new time. It persists a dispatch marker before the provider call. Reading a photo from WoD Files ends after a minute, and that post is tried again while the next one goes out. Expired or interrupted external dispatch remains unknown; no blind retry claims exactly-once delivery. Global/provider execution switches are rechecked before dispatch/checkpoints. Telegram and X are the initial queue-supported providers. Instagram remains blocked until reviewed JPEG delivery and public media hosting exist; WhatsApp needs its separate consent/template customer-message workflow.
 
 Results read only local cache on navigation. Explicit X refresh requires separate read enablement, the configured account, an owned final receipt, cooldown and request-budget checks. Observed zero is retained; missing counters are null with reasons. Failed refreshes preserve earlier observations and their timestamps. Telegram reach and WhatsApp delivery receipts are not represented as audience engagement.
 
@@ -219,7 +230,7 @@ Source-analysis readiness refresh uses a local GET. The analysis POST always rep
 
 | Method | Path | Contract |
 |---|---|---|
-| POST | `/api/marketing/catalogue/sync` | Reads Ocharo Catalogue `/api/public/catalogue?locale=uz`; upserts products (copy per locale, prices, sizes) and hash-verified images; returns `{ received, created, updated, imagesStored, newProductIds, draftIds, warnings }`. 502 when the catalogue is unreachable. |
+| POST | `/api/marketing/catalogue/sync` | Reads Ocharo Catalogue `/api/public/catalogue?locale=uz`; upserts products (copy per locale, prices, sizes) and hash-verified images; returns `{ received, created, updated, imagesStored, newProductIds, draftIds, warnings, withdrawnProductIds }`. A product no language lists is marked withdrawn, and so is every one when the feed is empty with `release.isWithdrawn: true`; an empty feed without it counts as an outage. 502 when the catalogue is unreachable. |
 | GET/PUT | `/api/marketing/automation` | `{ slots[{ id, channel: instagram/telegram/x, days: 1–7, time: HH:mm, enabled }], draftNewCatalogueProducts, defaultPresetId, defaultChannels, defaultLocale, captionTemplates{uz,ru,en}, autoSyncHours (0 = off), autoFillDays (0 = off) }`, stored as workspace setting `automation`. |
 | GET | `/api/marketing/automation/status` | Last unattended passes `{ lastSyncAt, lastSync, lastFillAt, lastFillPlanned, lastError, lastErrorAt }` (setting `automation-run`). |
 | POST | `/api/marketing/automation/fill` | `{ days }` → plans approved (current-revision) drafts into free slot times per channel through the normal scheduling path; one plan per draft and channel; returns `{ planned[], skipped[] }`. |

@@ -30,6 +30,9 @@ internal sealed class CatalogueStub : HttpMessageHandler
     /// <summary>Gets the entries only one language's feed lists.</summary>
     public Dictionary<string, List<JsonNode>> ProductsIn { get; } = [];
 
+    /// <summary>Gets or sets the release each feed names; null leaves it out, as an earlier catalogue does.</summary>
+    public JsonNode? Release { get; set; }
+
     /// <summary>Gets or sets what answers instead of the feed; null answers the feed.</summary>
     public Func<string, Task<HttpResponseMessage?>>? Override { get; set; }
 
@@ -103,7 +106,7 @@ internal sealed class CatalogueStub : HttpMessageHandler
     private HttpResponseMessage Feed(string locale)
     {
         var products = Products.Concat(ProductsIn.GetValueOrDefault(locale) ?? []);
-        var feed = new
+        var feed = JsonSerializer.SerializeToNode(new
         {
             brand = "OCHARO",
             currency = "UZS",
@@ -113,10 +116,11 @@ internal sealed class CatalogueStub : HttpMessageHandler
             garmentTypes = Array.Empty<object>(),
             collections = Array.Empty<object>(),
             products = products.Select(x => x.DeepClone()).ToArray(),
-        };
+        }, Wire)!;
+        if (Release is not null) feed["release"] = Release.DeepClone();
         return new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent(JsonSerializer.Serialize(feed, Wire), Encoding.UTF8, "application/json"),
+            Content = new StringContent(feed.ToJsonString(Wire), Encoding.UTF8, "application/json"),
         };
     }
 

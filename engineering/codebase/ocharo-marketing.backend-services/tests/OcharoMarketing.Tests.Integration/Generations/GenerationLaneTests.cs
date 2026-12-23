@@ -58,9 +58,8 @@ public sealed class GenerationLaneTests : IAsyncLifetime
     public async Task Image_ShouldStoreItsOutput_WhenTheProviderAnswers()
     {
         await QueueImageAsync();
-        await using var host = Start();
 
-        var job = await UntilAsync("image", GenerationJobStatus.Completed);
+        var job = await RunAsync("image");
 
         job.OutputAssetIds.Should().Equal("image-image-1");
         assets.Saved["image-image-1"].Should().Equal(Png);
@@ -126,9 +125,8 @@ public sealed class GenerationLaneTests : IAsyncLifetime
         clock.Advance(TimeSpan.FromMinutes(1));
 
         // Another host picks the job up, as after a restart.
-        await using var next = Start();
+        var done = await RunAsync("image");
 
-        var done = await UntilAsync("image", GenerationJobStatus.Completed);
         broker.Calls.Should().Be(1);
         assets.Saved[done.OutputAssetIds.Single()].Should().Equal(Png);
         Kept().Should().BeEmpty();
@@ -293,6 +291,13 @@ public sealed class GenerationLaneTests : IAsyncLifetime
             MarketingJson.Write(payload),
             requestedBy,
             default);
+    }
+
+    /// <summary>Runs a job on a host of its own that stops after it: its kept images are deleted last.</summary>
+    private async Task<GenerationJobModel> RunAsync(string id)
+    {
+        await using var host = Start();
+        return await UntilAsync(id, GenerationJobStatus.Completed);
     }
 
     private Task<GenerationJobModel> UntilAsync(string id, GenerationJobStatus status) =>

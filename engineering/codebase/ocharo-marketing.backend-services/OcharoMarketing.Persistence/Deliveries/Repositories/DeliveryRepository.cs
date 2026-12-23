@@ -217,8 +217,11 @@ public sealed class DeliveryRepository(OcharoMarketingDbContext db, IPostReposit
             .AsNoTracking()
             .Where(x => x.Status == PublicationStatus.Running && x.LeaseExpiresAt <= timestamp)
             .ToListAsync(ct);
-        foreach (var row in abandoned)
+        foreach (var seen in abandoned)
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (await LockOperationAsync(seen, ct) is not { Status: PublicationStatus.Running } row
+                || row.LeaseExpiresAt > timestamp) continue;
             var status = row.DispatchStartedAt is null ? PublicationStatus.Queued : PublicationStatus.Unknown;
             var model = MarketingJson.Read<PublicationOperationModel>(row.Json) with { Status = status,
                 Phase = status == PublicationStatus.Unknown ? "reconciliation_required" : "authorized", UpdatedAt = now,
@@ -226,20 +229,14 @@ public sealed class DeliveryRepository(OcharoMarketingDbContext db, IPostReposit
                     ? "Delivery was interrupted after dispatch began. Check the channel, then confirm whether the post "
                         + "went out; it is never sent again by itself."
                     : "Recovered an unstarted operation." };
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await LockScheduleAsync(row.ScheduleId, ct);
-            var changed = await db.PublicationOperations.Where(
-                x =>
-                    x.Id == row.Id
-                        && x.Status == PublicationStatus.Running
-                        && x.ClaimToken == row.ClaimToken
-                        && x.DispatchStartedAt == row.DispatchStartedAt
-                        && x.LeaseExpiresAt <= timestamp)
-                .ExecuteUpdateAsync(
-                    update =>
-                        update.SetProperty(x => x.Status, status).SetProperty(x => x.Json, MarketingJson.Write(model))
-                    .SetProperty(x => x.ClaimToken, (string?)null).SetProperty(x => x.LeaseExpiresAt, (long?)null), ct);
-            if (changed == 1) await MirrorScheduleAsync(model, ct);
+            await db.PublicationOperations.Where(x => x.Id == row.Id).ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(x => x.Status, status)
+                    .SetProperty(x => x.Json, MarketingJson.Write(model))
+                    .SetProperty(x => x.ClaimToken, (string?)null)
+                    .SetProperty(x => x.LeaseExpiresAt, (long?)null),
+                ct);
+            await MirrorScheduleAsync(model, ct);
             await transaction.CommitAsync(ct);
         }
     }
@@ -253,33 +250,32 @@ public sealed class DeliveryRepository(OcharoMarketingDbContext db, IPostReposit
             .Where(HasLivePlan())
             .OrderBy(x => x.DueAt).FirstOrDefaultAsync(ct);
         if (candidate is null) return null;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // The plan may have moved, been cancelled, or gone to another worker since: only what was read is claimed.
+        if (await LockOperationAsync(candidate, ct) is not { Status: PublicationStatus.Queued } row
+            || row.DueAt != candidate.DueAt
+            || row.Attempts != candidate.Attempts
+            || !await db.PublicationOperations.Where(x => x.Id == row.Id).AnyAsync(HasLivePlan(), ct)) return null;
         var token = Guid.NewGuid().ToString("N");
-        var running = MarketingJson.Read<PublicationOperationModel>(
-            candidate.Json) with
-            {
-                Status = PublicationStatus.Running,
-                Phase = "claimed",
-                NextAttemptAt = null,
-                UpdatedAt = now
-            };
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        var attempt = row.Attempts + 1;
+        var running = MarketingJson.Read<PublicationOperationModel>(row.Json) with
         {
-            await LockScheduleAsync(candidate.ScheduleId, ct);
-            // Read again under the plan's lock: a cancellation may have come first.
-            var changed = await db.PublicationOperations
-                .Where(x => x.Id == candidate.Id && x.Status == PublicationStatus.Queued)
-                .Where(HasLivePlan())
-                .ExecuteUpdateAsync(
-                    update => update.SetProperty(x => x.Status, PublicationStatus.Running)
-                    .SetProperty(x => x.ClaimToken, token)
-                    .SetProperty(
-                        x => x.LeaseExpiresAt,
-                        now.Add(lease).ToUnixTimeMilliseconds()).SetProperty(x => x.Attempts, x => x.Attempts + 1)
-                    .SetProperty(x => x.Json, MarketingJson.Write(running)), ct);
-            if (changed != 1) return null;
-            await MirrorScheduleAsync(running, ct); await transaction.CommitAsync(ct);
-        }
-        return new(candidate.Id, token, running, lease, candidate.Attempts + 1);
+            Status = PublicationStatus.Running,
+            Phase = "claimed",
+            NextAttemptAt = null,
+            UpdatedAt = now,
+        };
+        await db.PublicationOperations.Where(x => x.Id == row.Id).ExecuteUpdateAsync(
+            update => update
+                .SetProperty(x => x.Status, PublicationStatus.Running)
+                .SetProperty(x => x.ClaimToken, token)
+                .SetProperty(x => x.LeaseExpiresAt, now.Add(lease).ToUnixTimeMilliseconds())
+                .SetProperty(x => x.Attempts, attempt)
+                .SetProperty(x => x.Json, MarketingJson.Write(running)),
+            ct);
+        await MirrorScheduleAsync(running, ct);
+        await transaction.CommitAsync(ct);
+        return new(row.Id, token, running, lease, attempt);
     }
 
     public async Task<bool> ConnectionMatchesAsync(PublicationClaim claim, string stamp, CancellationToken ct) =>
@@ -420,29 +416,26 @@ public sealed class DeliveryRepository(OcharoMarketingDbContext db, IPostReposit
             .Where(filter)
             .ToListAsync(ct);
         var count = 0;
-        foreach (var row in rows)
+        foreach (var seen in rows)
         {
-            var held = MarketingJson.Read<PublicationOperationModel>(
-                row.Json) with
-                {
-                    Status = PublicationStatus.Held,
-                    Phase = "authorization_revoked",
-                    Message = message,
-                    NextAttemptAt = null,
-                    UpdatedAt = now
-                };
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await LockScheduleAsync(row.ScheduleId, ct);
-            var changed = await db.PublicationOperations
-                .Where(x => x.Id == row.Id && x.Status == PublicationStatus.Queued)
-                .ExecuteUpdateAsync(
-                    update =>
-                        update.SetProperty(x => x.Status, PublicationStatus.Held)
-                            .SetProperty(x => x.Json, MarketingJson.Write(held)),
-                    ct);
-            if (changed == 1) await MirrorScheduleAsync(held, ct);
+            if (await LockOperationAsync(seen, ct) is not { Status: PublicationStatus.Queued } row) continue;
+            var held = MarketingJson.Read<PublicationOperationModel>(row.Json) with
+            {
+                Status = PublicationStatus.Held,
+                Phase = "authorization_revoked",
+                Message = message,
+                NextAttemptAt = null,
+                UpdatedAt = now,
+            };
+            await db.PublicationOperations.Where(x => x.Id == row.Id).ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(x => x.Status, PublicationStatus.Held)
+                    .SetProperty(x => x.Json, MarketingJson.Write(held)),
+                ct);
+            await MirrorScheduleAsync(held, ct);
             await transaction.CommitAsync(ct);
-            count += changed;
+            count++;
         }
         return count;
     }
@@ -510,6 +503,21 @@ public sealed class DeliveryRepository(OcharoMarketingDbContext db, IPostReposit
         db.Database
             .SqlQuery<int>($"""SELECT 1 AS "Value" FROM marketing.schedules WHERE id = {id} FOR UPDATE""")
             .ToListAsync(ct);
+
+    /// <summary>Locks an operation with its plan and reads it anew; what was seen before may be out of date.</summary>
+    private async Task<PublicationOperationRecord?> LockOperationAsync(
+        PublicationOperationRecord seen,
+        CancellationToken ct)
+    {
+        await LockScheduleAsync(seen.ScheduleId, ct);
+        var rows = await RelationalQueryableExtensions
+            .FromSql(
+                db.PublicationOperations,
+                $"SELECT * FROM marketing.publication_operations WHERE id = {seen.Id} FOR UPDATE")
+            .AsNoTracking()
+            .ToListAsync(ct);
+        return rows.SingleOrDefault();
+    }
 
     /// <summary>Shows a delivery's state on its plan; a cancelled plan stays cancelled.</summary>
     private async Task MirrorScheduleAsync(PublicationOperationModel operation, CancellationToken ct)

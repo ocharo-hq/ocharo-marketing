@@ -9,6 +9,8 @@ internal static class CatalogueFeedParser
 {
     private const string EnvelopeProperty = "data";
     private const string ProductsProperty = "products";
+    private const string ReleaseProperty = "release";
+    private const string WithdrawnProperty = "isWithdrawn";
     private const string IdProperty = "id";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -19,16 +21,26 @@ internal static class CatalogueFeedParser
     /// <summary>Reads every entry on its own, so a malformed one leaves the others readable.</summary>
     /// <param name="json">The feed, bare or inside the SDK's <c>data</c> envelope.</param>
     /// <exception cref="JsonException">The text is no feed.</exception>
-    public static IReadOnlyList<CatalogueFeedItemModel> Parse(byte[] json)
+    public static CatalogueFeedModel Parse(byte[] json)
     {
         using var document = JsonDocument.Parse(json);
         var feed = document.RootElement;
         if (!TryGet(feed, ProductsProperty, out var products) && TryGet(feed, EnvelopeProperty, out var data))
-            TryGet(data, ProductsProperty, out products);
+        {
+            feed = data;
+            TryGet(feed, ProductsProperty, out products);
+        }
+
         if (products.ValueKind != JsonValueKind.Array)
             throw new JsonException("The feed lists no products.");
 
-        return products.EnumerateArray().Select((entry, index) => ReadItem(entry, index + 1)).ToList();
+        return new CatalogueFeedModel
+        {
+            Items = products.EnumerateArray().Select((entry, index) => ReadItem(entry, index + 1)).ToList(),
+            IsWithdrawn = TryGet(feed, ReleaseProperty, out var release)
+                && TryGet(release, WithdrawnProperty, out var isWithdrawn)
+                && isWithdrawn.ValueKind == JsonValueKind.True,
+        };
     }
 
     private static CatalogueFeedItemModel ReadItem(JsonElement entry, int place)

@@ -20,7 +20,7 @@ public sealed class WriteOperationEntity
     /// <summary>Gets or sets how far the write has come.</summary>
     public WriteOperationStatus Status { get; set; }
 
-    /// <summary>Gets or sets the first result; null until the write completed.</summary>
+    /// <summary>Gets or sets the ids of what the write made, or the paid text; null until it completed.</summary>
     public string? ResultJson { get; set; }
 
     /// <summary>Gets or sets when the first request came.</summary>

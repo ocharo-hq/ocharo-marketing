@@ -15,7 +15,7 @@ namespace OcharoMarketing.Infrastructure.Assets.Services;
 /// <summary>The checks every stored asset passes, whichever store keeps its bytes.</summary>
 internal static class AssetRules
 {
-    /// <summary>Returns the asset an upload becomes; refuses a wrong size, type, source, role or id.</summary>
+    /// <summary>Returns the asset an upload becomes; refuses a wrong size, type, source, name, role or id.</summary>
     public static AssetModel Describe(
         byte[] bytes,
         string fileName,
@@ -36,6 +36,8 @@ internal static class AssetRules
             throw new AppException(
                 MarketingErrors.TooLarge(
                     $"Choose an image of at most {PixelRules.MaximumMegapixels} megapixels."));
+        if ((StorableText.FindRefusal(fileName) ?? StorableText.FindRefusal(provenance)) is { } refusal)
+            throw new AppException(MarketingErrors.Invalid(refusal));
         var safeName = Path.GetFileName(fileName.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(safeName) || safeName.Length > 150) safeName = "image.png";
         if (provenance.Length > 4000 || string.IsNullOrWhiteSpace(provenance))

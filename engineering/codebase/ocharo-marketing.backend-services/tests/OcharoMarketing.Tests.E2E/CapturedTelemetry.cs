@@ -8,8 +8,7 @@ using Serilog.Events;
 namespace OcharoMarketing.Tests.E2E;
 
 /// <summary>Keeps every span and log event of one host, so a test can prove a private text is in none.</summary>
-/// <remarks>A test that reads it joins <see cref="CapturedLogsCollection"/>, as one of <see cref="CapturedLogs"/>
-/// does.</remarks>
+/// <remarks>A test that reads it joins <see cref="CapturedLogsCollection"/>.</remarks>
 internal sealed class CapturedTelemetry : ILogEventSink, IDisposable
 {
     private static readonly string[] Quieted =
