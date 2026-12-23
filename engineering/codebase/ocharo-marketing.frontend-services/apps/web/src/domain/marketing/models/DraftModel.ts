@@ -1,6 +1,10 @@
+import type { ChannelType } from '../enums/ChannelType';
+import type { DraftStatus } from '../enums/DraftStatus';
+import type { LocaleType } from '../enums/LocaleType';
+import type { ChannelBreachModel } from './ChannelBreachModel';
 import type { DraftCompositionModel } from './DraftCompositionModel';
 
-/** Represents draft data used by the marketing workspace. */
+/** Represents one saved post. */
 export interface DraftModel {
   /** The id value. */
   id: string;
@@ -15,13 +19,13 @@ export interface DraftModel {
   presetId: string;
 
   /** The locale value. */
-  locale: string;
+  locale: LocaleType;
 
   /** The caption value. */
   caption: string;
 
   /** The channels value. */
-  channels: string[];
+  channels: ChannelType[];
 
   /** The mediaIds value. */
   mediaIds: string[];
@@ -36,11 +40,17 @@ export interface DraftModel {
   approvedRevision: number | null;
 
   /** The status value. */
-  status: string;
+  status: DraftStatus;
 
   /** The createdAt value. */
   createdAt: string;
 
   /** The updatedAt value. */
   updatedAt: string;
+
+  /** When the post was archived; absent from an open one. */
+  archivedAt?: string | null;
+
+  /** The channel limits the post breaks; only a save or a single read answers them. */
+  limitBreaches?: ChannelBreachModel[];
 }

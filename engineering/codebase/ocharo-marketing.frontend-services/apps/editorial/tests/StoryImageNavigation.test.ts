@@ -17,9 +17,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/application/blog', () => ({
   useArticleEditor: () => mocks.editor,
   useBlogStore: () => mocks.store,
-  loadStoryOptions: async () => [],
 }));
-vi.mock('../src/integration/blog', () => ({ blogApi: mocks, describeFailure: () => 'Request failed.' }));
+vi.mock('../src/integration/blog', () => ({ blogApi: mocks }));
 const sha = 'a'.repeat(64),
   media = {
     sha256: sha,
@@ -58,10 +57,6 @@ let editor: {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal(
-    'confirm',
-    vi.fn(() => false),
-  );
-  vi.stubGlobal(
     'URL',
     class extends URL {
       static createObjectURL = vi.fn(() => 'blob:image-preview');
@@ -86,15 +81,26 @@ beforeEach(() => {
     history: ref([]),
     media: ref([media]),
     products: ref([]),
+    stories: ref([]),
+    failed: { media: false, products: false, stories: false },
+    historyFailed: ref(false),
+    conflict: ref(null),
     stats: ref({ words: 10, minutes: 1 }),
     blockers: ref([]),
+    refusals: ref([]),
+    returnRefusal: ref(null),
+    overlaps: ref([]),
+    doubles: ref([]),
+    editRefusal: ref(null),
+    approvalRefusal: ref(null),
     previewNonce: ref(0),
     load: async () => {},
     loadLibraries: async () => {},
   };
   mocks.store = {
     topics: ref([{ key: 'pieces', short: 'Pieces' }]),
-    links: { preview: () => '/preview/story', media: (value: string) => `/media/${value}/preview` },
+    topicsFailed: ref(false),
+    links: { preview: () => 'about:blank', media: (value: string) => `/media/${value}/preview` },
   };
   mocks.editingCapabilities.mockResolvedValue(ResultExtensions.ok(capabilities));
   mocks.previewMediaEdit.mockResolvedValue(
@@ -103,6 +109,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   wrapper?.unmount();
+  document.body.innerHTML = '';
   vi.unstubAllGlobals();
 });
 async function setup() {
@@ -116,6 +123,7 @@ async function setup() {
   await router.push('/stories/story');
   await router.isReady();
   wrapper = mount(RouterView, {
+    attachTo: document.body,
     global: { plugins: [router], stubs: { Icon: true, SectionTextEditor: true, ImageEditor: imageStub } },
   });
   await flushPromises();
@@ -130,6 +138,7 @@ async function setup() {
   await image.trigger('load');
   await flushPromises();
 }
+const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 function unloadPrevented(): boolean {
   const event = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(event);
@@ -151,8 +160,11 @@ describe('unapplied cover edits navigation', () => {
     expect(unloadPrevented()).toBe(true);
     expect(wrapper.text()).toContain('Apply or cancel image edits before saving.');
     await router.push('/');
-    expect(window.confirm).toHaveBeenCalledOnce();
+    await flushPromises();
+    expect(question()?.textContent).toContain('Unsaved changes');
     expect(router.currentRoute.value.path).toBe('/stories/story');
+    [...question()!.querySelectorAll('button')].find((button) => button.textContent === 'Continue editing')!.click();
+    await vi.waitFor(() => expect(question()).toBeNull());
     await wrapper
       .findAll('button')
       .find((button) => button.text() === 'Cancel image edits')!
@@ -161,9 +173,22 @@ describe('unapplied cover edits navigation', () => {
     expect(unloadPrevented()).toBe(false);
     await router.push('/');
     expect(router.currentRoute.value.path).toBe('/');
-    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(question()).toBeNull();
     expect(editor.save).not.toHaveBeenCalled();
     expect(mocks.applyMediaEdit).not.toHaveBeenCalled();
+  });
+  it('holds Keep mine until the image edits are applied or cancelled', async () => {
+    await setup();
+    const keepMine = vi.fn();
+    const { conflict } = Object.assign(mocks.editor as { conflict: Ref<unknown> }, { keepMine });
+    conflict.value = { revision: 2, updatedAt: '2026-12-20T08:00:00Z', document: { status: 'draft' } };
+    const tools = wrapper.getComponent({ name: 'ImageEditor' });
+    tools.vm.$emit('update:modelValue', { ...(tools.props('modelValue') as ImageEditRecipe), rotate: 90 });
+    await flushPromises();
+    const keep = wrapper.findAll('button').find((button) => button.text().startsWith('Keep mine'))!;
+    expect(keep.text()).toContain('Apply or cancel image edits before saving.');
+    await keep.trigger('click');
+    expect(keepMine).not.toHaveBeenCalled();
   });
   it('preserves the story dirty guard when image edits are cancelled', async () => {
     await setup();

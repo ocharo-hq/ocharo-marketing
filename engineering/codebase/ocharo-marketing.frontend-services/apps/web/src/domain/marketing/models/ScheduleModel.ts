@@ -1,4 +1,8 @@
-/** Represents schedule data used by the marketing workspace. */
+import type { ChannelType } from '../enums/ChannelType';
+import type { ScheduleStatus } from '../enums/ScheduleStatus';
+import type { ChannelBreachModel } from './ChannelBreachModel';
+
+/** Represents one planned post: its channel and its time. */
 export interface ScheduleModel {
   /** The id value. */
   id: string;
@@ -13,17 +17,20 @@ export interface ScheduleModel {
   draftTitle?: string | null;
 
   /** The channel value. */
-  channel: string;
+  channel: ChannelType;
 
   /** The scheduledAt value. */
   scheduledAt: string;
 
   /** The status value. */
-  status: string;
+  status: ScheduleStatus;
 
   /** The message value. */
   message: string | null;
 
   /** The externalId value. */
   externalId: string | null;
+
+  /** The limits of its channel the post breaks; only planning and moving answer them. */
+  limitBreaches?: ChannelBreachModel[];
 }

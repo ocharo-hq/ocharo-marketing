@@ -1,47 +1,44 @@
 <script setup lang="ts">
-import MarketingSelect from '@ocharomarketing/connect/MarketingSelect.vue';
-import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
-import { useErrorToast } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
-import { ref } from 'vue';
+import { ref, useTemplateRef } from 'vue';
 import { RouterLink } from 'vue-router';
-import { useMarketingWorkspace } from '../../../application/common';
-import { integrationFetch } from '@ocharomarketing/connect';
-import { Button } from '@wod-sdk-beta/fe/presentation/actions';
-const { t: ui } = useUiLocale();
+import MarketingSelect from '@ocharomarketing/connect/MarketingSelect.vue';
+import RightsButton from '@ocharomarketing/connect/RightsButton.vue';
+import { useRights } from '@ocharomarketing/connect/UseRights';
+import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
-const desk = useMarketingWorkspace(),
-  manifest = ref<File | null>(null),
-  image = ref<File | null>(null),
-  productId = ref(''),
-  error = ref(''),
-  draftId = ref(''),
-  busy = ref(false);
-useErrorToast(error);
-function choose(event: Event, kind: 'manifest' | 'image') {
-  const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-  if (kind === 'manifest') manifest.value = file;
-  else image.value = file;
+import { useMarketingWorkspace } from '../../../application/common';
+import type { CreativeImportModel } from '../../../domain/marketing';
+
+/** Renders the import of a Studio review export as a draft post. */
+defineOptions({ name: 'CreativeImportsPage' });
+const { t: ui } = useUiLocale();
+const { editRefusal } = useRights();
+const desk = useMarketingWorkspace();
+const form = useTemplateRef<HTMLFormElement>('form');
+const manifest = ref<File | null>(null);
+const image = ref<File | null>(null);
+const productId = ref<string | null>(null);
+const busy = ref(false);
+/** The draft the last import became. */
+const imported = ref<CreativeImportModel | null>(null);
+
+/** Reads the file an input holds. */
+function chosenFile(event: Event): File | null {
+  return (event.target as HTMLInputElement).files?.[0] ?? null;
 }
+
+/** Imports the export; the files stay chosen until it succeeds. */
 async function submit() {
-  if (!manifest.value || !image.value || !productId.value) return;
+  if (busy.value || !manifest.value || !image.value || !productId.value) return;
   busy.value = true;
-  error.value = '';
+  imported.value = null;
   try {
-    const body = new FormData();
-    body.append('manifest', manifest.value);
-    body.append('image', image.value);
-    body.append('productId', productId.value);
-    const r = await integrationFetch('/api/marketing/creative-imports', { method: 'POST', body });
-    if (!r.ok) {
-      error.value = requestFailureMessage({ code: 'http', status: r.status });
-      return;
-    }
-    const result = await r.json();
-    draftId.value = result.draft.id;
-    await desk.refresh();
-  } catch {
-    error.value = requestFailureMessage({ code: 'transport', status: 0 });
+    const result = await desk.importCreative(manifest.value, image.value, productId.value);
+    if (!result.ok) return;
+    imported.value = result.value;
+    manifest.value = null;
+    image.value = null;
+    form.value?.reset();
   } finally {
     busy.value = false;
   }
@@ -58,39 +55,54 @@ async function submit() {
         )
       }}
     </p>
-    <form class="grid gap-5 rounded-2xl border border-border bg-card p-5 sm:p-7" @submit.prevent="submit">
-      <label class="block min-w-0 text-xs font-semibold"
-        >{{ ui('Studio review JSON')
-        }}<input
-          class="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring file:mr-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-xs file:font-semibold"
-          type="file"
-          accept=".json"
-          required
-          @change="choose($event, 'manifest')" /></label
-      ><label class="block min-w-0 text-xs font-semibold"
-        >{{ ui('Matching PNG')
-        }}<input
-          class="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring file:mr-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-xs file:font-semibold"
-          type="file"
-          accept="image/png"
-          required
-          @change="choose($event, 'image')" /></label
-      ><label class="block min-w-0 text-xs font-semibold"
-        >{{ ui('Product context')
-        }}<MarketingSelect
-          v-model="productId"
-          class="mt-2 block w-full min-w-0"
-          required
-          :placeholder="ui('Choose an existing piece')"
-          :label="ui('Product context')"
-          :options="
-            (desk.workspace.value?.products ?? []).map((product) => ({ value: product.id, label: product.name }))
-          "
-          :disabled="busy" /></label
-      ><Button type="submit" :is-disabled="busy">{{ busy ? ui('Checking package…') : ui('Import as a draft') }}</Button>
-      <RouterLink v-if="draftId" :to="'/posts/' + draftId" class="text-primary underline">{{
-        ui('Open imported draft →')
-      }}</RouterLink>
+    <form ref="form" class="grid gap-5 rounded-2xl border border-border bg-card p-5 sm:p-7" @submit.prevent="submit">
+      <fieldset :disabled="editRefusal !== null" class="grid min-w-0 gap-5">
+        <label class="block min-w-0 text-xs font-semibold"
+          >{{ ui('Studio review JSON')
+          }}<input
+            class="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring file:mr-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-xs file:font-semibold"
+            type="file"
+            accept=".json"
+            required
+            @change="manifest = chosenFile($event)" /></label
+        ><label class="block min-w-0 text-xs font-semibold"
+          >{{ ui('Matching PNG')
+          }}<input
+            class="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring file:mr-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-xs file:font-semibold"
+            type="file"
+            accept="image/png"
+            required
+            @change="image = chosenFile($event)" /></label
+        ><label class="block min-w-0 text-xs font-semibold"
+          >{{ ui('Product context')
+          }}<MarketingSelect
+            v-model="productId"
+            class="mt-2 min-h-11 w-full min-w-0"
+            required
+            :placeholder="ui('Choose an existing piece')"
+            :label="ui('Product context')"
+            :options="
+              (desk.workspace.value?.products ?? []).map((product) => ({ value: product.id, label: product.name }))
+            "
+            :disabled="busy"
+        /></label>
+      </fieldset>
+      <RightsButton needs="edit" type="submit" class="min-h-11" :is-loading="busy" :is-disabled="busy">{{
+        busy ? ui('Checking package…') : ui('Import as a draft')
+      }}</RightsButton>
+      <div v-if="imported" role="status" class="rounded-xl bg-success-soft p-4 text-sm text-success-soft-foreground">
+        <p v-if="!imported.draft">
+          {{ ui('This export was imported before and its draft is gone. Export the look again from Studio.') }}
+        </p>
+        <p v-else-if="imported.reused">{{ ui('This export was imported before. Its first draft is kept.') }}</p>
+        <p v-else>{{ ui('Imported as a draft for review.') }}</p>
+        <RouterLink
+          v-if="imported.draft"
+          :to="`/posts/${imported.draft.id}`"
+          class="inline-flex min-h-11 items-center font-semibold underline"
+          >{{ ui('Open imported draft →') }}</RouterLink
+        >
+      </div>
     </form>
   </section>
 </template>

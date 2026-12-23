@@ -1,4 +1,4 @@
-/** Represents asset data used by the marketing workspace. */
+/** Represents one image of the library. */
 export interface AssetModel {
   /** The id value. */
   id: string;
@@ -23,4 +23,10 @@ export interface AssetModel {
 
   /** The role value. */
   role: string;
+
+  /** When the image was stored; absent from the oldest ones. */
+  createdAt?: string | null;
+
+  /** When the image was archived; absent from an open one. */
+  archivedAt?: string | null;
 }

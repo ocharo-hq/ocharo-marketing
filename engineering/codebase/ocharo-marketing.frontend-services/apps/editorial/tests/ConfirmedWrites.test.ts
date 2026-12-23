@@ -35,6 +35,7 @@ function detail(title: string, revision = 1): ArticleDetail {
     updatedAt: '2026-10-02T00:00:00Z',
     readMinutes: 1,
     words: 1,
+    scheduleRefusal: null,
   };
 }
 describe('confirmed editorial writes', () => {
@@ -63,7 +64,7 @@ describe('confirmed editorial writes', () => {
     expect(editor.draft.value!.title).toBe('Read projection');
     expect(editor.dirty.value).toBe(false);
   });
-  it('keeps the acknowledged story identity for retry when the projection fails', async () => {
+  it('shows the write’s own answer when the story cannot be read again', async () => {
     const { editor } = setup();
     editor.startNew('style');
     editor.draft.value!.title = 'Preserved';
@@ -71,16 +72,15 @@ describe('confirmed editorial writes', () => {
     const unavailable = ResultExtensions.fail(ApiFailureFactory.create('http', new Response(null, { status: 503 })));
     vi.spyOn(blogApi, 'get').mockResolvedValue(unavailable);
     const update = vi.spyOn(blogApi, 'update').mockResolvedValue(unavailable);
-    await editor.save();
-    expect(editor.detail.value).toBeNull();
-    expect(editor.receipt.value).toEqual({ id: 'story-1', revision: 1 });
-    expect(editor.draft.value!.title).toBe('Preserved');
-    expect(editor.dirty.value).toBe(true);
+    expect(await editor.save()).toBe('story-1');
+    expect(editor.draft.value!.title).toBe('Write response');
+    expect(editor.dirty.value).toBe(false);
+    editor.draft.value!.title = 'Later edit';
     await editor.save();
     expect(create).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(
       'story-1',
-      expect.objectContaining({ expectedRevision: 1, title: 'Preserved' }),
+      expect.objectContaining({ expectedRevision: 1, title: 'Later edit' }),
     );
   });
 });

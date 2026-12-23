@@ -1,3 +1,5 @@
+import type { LocaleType } from '../enums/LocaleType';
+
 /** Represents the bounded artwork settings reviewed by the operator. */
 export interface CardCompositionModel {
   /** The imported product identity. */
@@ -13,7 +15,7 @@ export interface CardCompositionModel {
   subtitle?: string;
 
   /** The artwork language. */
-  locale: string;
+  locale: LocaleType;
 
   /** The matching fabric photograph identity. */
   fabricAssetId?: string;

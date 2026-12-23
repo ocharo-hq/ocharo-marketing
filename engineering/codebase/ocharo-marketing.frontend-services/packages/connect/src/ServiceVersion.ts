@@ -1,10 +1,10 @@
-import { getCurrentScope, onScopeDispose, ref } from "vue";
+import { getCurrentScope, onScopeDispose, ref } from 'vue';
 
 /** The placeholders the version row shows; English sources the frame translates. */
 export const ServiceVersionState = {
-  NotChecked: "Not checked",
-  Checking: "Checking…",
-  Unavailable: "Unavailable",
+  NotChecked: 'Not checked',
+  Checking: 'Checking…',
+  Unavailable: 'Unavailable',
 } as const;
 
 /** How long one status read may take. */
@@ -13,20 +13,14 @@ export const ServiceVersionTimeoutMs = 5_000;
 /** Reads the API's informational version from its public status; this never carries a session or a ticket. */
 export async function readServiceVersion(signal: AbortSignal): Promise<string> {
   try {
-    const response = await fetch("/api/system/status", {
-      credentials: "omit",
-      cache: "no-store",
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(ServiceVersionTimeoutMs),
-      ]),
+    const response = await fetch('/api/system/status', {
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(ServiceVersionTimeoutMs)]),
     });
     if (!response.ok) return ServiceVersionState.Unavailable;
     const data: unknown = await response.json();
-    return typeof data === "object" &&
-      data !== null &&
-      "version" in data &&
-      typeof data.version === "string"
+    return typeof data === 'object' && data !== null && 'version' in data && typeof data.version === 'string'
       ? data.version
       : ServiceVersionState.Unavailable;
   } catch {
@@ -34,16 +28,13 @@ export async function readServiceVersion(signal: AbortSignal): Promise<string> {
   }
 }
 
-/** The API's version for the frame's version badge; a failed read answers `null`, so the badge keeps its last answer. */
+/** The API's version for the frame's version badge; `null` after a failed read, so the badge keeps its last one. */
 export async function readRunningVersion(): Promise<string | null> {
   const version = await readServiceVersion(new AbortController().signal);
   return version === ServiceVersionState.Unavailable ? null : version;
 }
 
-/**
- * The API's version for the account menu, read only when `refresh` asks (the menu opening) and cancelled with the
- * owning scope. A later read wins over an earlier one still in flight.
- */
+/** Manages the API's version for the account menu; it is read only when `refresh` asks. */
 export function useServiceVersion() {
   const version = ref<string>(ServiceVersionState.NotChecked);
   const controller = new AbortController();
@@ -53,8 +44,7 @@ export function useServiceVersion() {
     const current = ++generation;
     version.value = ServiceVersionState.Checking;
     const value = await readServiceVersion(controller.signal);
-    if (!controller.signal.aborted && current === generation)
-      version.value = value;
+    if (!controller.signal.aborted && current === generation) version.value = value;
   }
   return { version, refresh };
 }

@@ -1,8 +1,6 @@
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { beforeEach as beforeLocaleTest } from 'vitest';
 beforeLocaleTest(() => {
-  useUiLocale().setUiLocale('uz');
   vi.spyOn(feedbackBus, 'notify');
 });
 import { mount, flushPromises } from '@vue/test-utils';
@@ -17,6 +15,7 @@ import {
   type PublicationOperationModel,
   type MetricCacheModel,
 } from '../src/domain/marketing';
+import { deliveriesApi } from '../src/integration/deliveries';
 import DeliveryPanel from '../src/presentation/delivery/DeliveryPanel.vue';
 import ObservedMetricsPanel from '../src/presentation/results/ObservedMetricsPanel.vue';
 import SourceImageAnalysisPanel from '../src/presentation/products/SourceImageAnalysisPanel.vue';
@@ -30,6 +29,7 @@ afterEach(() => {
 function fixture(): WorkspaceModel {
   return {
     brand: { name: 'Ocharo', timezone: 'Asia/Tashkent', handle: null },
+    coverage: { draftsUpdatedAfter: null, schedulesAfter: null },
     products: [],
     presets: [],
     metrics: [],
@@ -97,7 +97,12 @@ function fixture(): WorkspaceModel {
         canVerify: true,
       },
     ],
-    deliverySettings: { publishingEnabled: true, metricReadsEnabled: true, accountVerificationEnabled: true },
+    deliverySettings: {
+      publishingEnabled: true,
+      metricReadsEnabled: true,
+      accountVerificationEnabled: true,
+      maximumLatenessMinutes: 360,
+    },
     publicationOperations: [],
   };
 }
@@ -118,7 +123,11 @@ function operation(source: WorkspaceModel): PublicationOperationModel {
     updatedAt: '2026-09-01T00:00:00Z',
     message: null,
     receipt: null,
+    nextAttemptAt: null,
+    priorAttempts: [],
     canCancel: true,
+    canConfirm: false,
+    canQueueAgain: false,
     canReconcile: false,
     reconciliationMessage: 'No provider read',
     snapshot: {
@@ -130,6 +139,7 @@ function operation(source: WorkspaceModel): PublicationOperationModel {
         accountId: 'bot123',
         destinationId: '-100123',
         displayName: 'Ocharo test channel',
+        username: null,
         capabilities: ['text', 'photo'],
         verifiedAt: '2026-09-01T00:00:00Z',
       },
@@ -139,6 +149,9 @@ function operation(source: WorkspaceModel): PublicationOperationModel {
 }
 /** Explicit ports let tests prove commands without network or paid calls. */
 function desk(source = fixture()) {
+  vi.spyOn(deliveriesApi, 'getDraft').mockResolvedValue(
+    ResultExtensions.ok({ ...source.drafts[0]!, limitBreaches: [] }),
+  );
   return {
     workspace: shallowRef(source),
     busy: ref(null),
@@ -148,8 +161,10 @@ function desk(source = fixture()) {
     navigate: vi.fn(),
     refresh: vi.fn(),
     failureMessage: () => 'Safe failure',
+    writeFailureMessage: () => 'Safe failure',
+    isUnheardPlan: () => false,
+    execute: vi.fn(async (_label: string, act: () => Promise<unknown>) => act()),
     queuePublication: vi.fn(async () => ResultExtensions.ok(operation(source))),
-    cancelSchedule: vi.fn(async () => ResultExtensions.ok({ ...source.schedules[0]!, status: 'cancelled' })),
     getMetrics: vi.fn(async () => ResultExtensions.ok({ scheduleId: 'plan', observations: [], lastAttempt: null })),
     refreshMetrics: vi.fn(),
     getSourceAnalyses: vi.fn(async () => ResultExtensions.ok([])),
@@ -163,6 +178,12 @@ const overlays = {
   ModalHeader: { template: '<div><slot /></div>' },
   ModalTitle: { template: '<h2><slot /></h2>' },
   ModalDescription: { template: '<p><slot /></p>' },
+  ModalBody: { template: '<div><slot /></div>' },
+  AlertModal: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  AlertModalContent: { template: '<div><slot /></div>' },
+  AlertModalCancel: { template: '<button><slot /></button>' },
+  AlertModalAction: { emits: ['action'], template: '<button @click="$emit(\'action\')"><slot /></button>' },
+  OverlayBody: { template: '<div><slot /></div>' },
   ModalFooter: { template: '<div><slot /></div>' },
   OverlayTitle: { template: '<h2><slot /></h2>' },
   OverlayDescription: { template: '<p><slot /></p>' },
@@ -189,18 +210,20 @@ describe('operator delivery confirmation', () => {
   it('shows exact snapshot and requires acknowledgement before one queue command', async () => {
     const state = desk();
     const wrapper = render(DeliveryPanel, state, { plan: state.workspace.value!.schedules[0] });
-    await button(wrapper, 'Yuborishni ko‘rib chiqish').trigger('click');
+    await button(wrapper, 'Review delivery').trigger('click');
     expect(wrapper.text()).toContain('Reviewed exact caption');
     expect(wrapper.text()).toContain('-100123');
-    expect(button(wrapper, 'Yuborish navbatiga').attributes('disabled')).toBeDefined();
+    expect(button(wrapper, 'Add to delivery queue').attributes('disabled')).toBeDefined();
+    await flushPromises();
     await wrapper.find('input[type="checkbox"]').setValue(true);
-    await button(wrapper, 'Yuborish navbatiga').trigger('click');
+    await button(wrapper, 'Add to delivery queue').trigger('click');
     await flushPromises();
     expect(state.queuePublication).toHaveBeenCalledTimes(1);
     const request = vi.mocked(state.queuePublication).mock.calls[0]![1];
     expect(request).toMatchObject({
       expectedDraftRevision: 2,
       expectedConnectionRevision: 3,
+      expectedScheduledAt: state.workspace.value!.schedules[0]!.scheduledAt,
       connectionId: 'telegram',
     });
     expect(request.operationId).toMatch(/^[a-f0-9-]{36}$/i);
@@ -208,7 +231,8 @@ describe('operator delivery confirmation', () => {
   it('invalidates consent when destination revision changes and keeps reviewed evidence visible', async () => {
     const state = desk();
     const wrapper = render(DeliveryPanel, state, { plan: state.workspace.value!.schedules[0] });
-    await button(wrapper, 'Yuborishni ko‘rib chiqish').trigger('click');
+    await button(wrapper, 'Review delivery').trigger('click');
+    await flushPromises();
     await wrapper.find('input[type="checkbox"]').setValue(true);
     const source = state.workspace.value!;
     state.workspace.value = {
@@ -216,42 +240,47 @@ describe('operator delivery confirmation', () => {
       connections: [{ ...source.connections[0]!, connectionRevision: 4, destinationId: '-100999' }],
     };
     await flushPromises();
-    expect(wrapper.text()).toContain('Post, manzil yoki reja o‘zgardi');
+    expect(wrapper.text()).toContain('The post, destination or plan changed');
     expect(wrapper.text()).toContain('-100123');
     expect(state.queuePublication).not.toHaveBeenCalled();
-    expect(button(wrapper, 'Qayta ko‘rib chiqish')).toBeDefined();
+    expect(button(wrapper, 'Review again')).toBeDefined();
   });
   it('reports an expired plan at submit and never queues it', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2099-10-01T06:59:00Z'));
     const state = desk();
     const wrapper = render(DeliveryPanel, state, { plan: state.workspace.value!.schedules[0] });
-    await button(wrapper, 'Yuborishni ko‘rib chiqish').trigger('click');
+    await button(wrapper, 'Review delivery').trigger('click');
+    await flushPromises();
     await wrapper.find('input[type="checkbox"]').setValue(true);
     vi.setSystemTime(new Date('2099-10-01T07:01:00Z'));
-    await button(wrapper, 'Yuborish navbatiga').trigger('click');
+    await button(wrapper, 'Add to delivery queue').trigger('click');
     expect(state.queuePublication).not.toHaveBeenCalled();
-    expect(state.error.value).toContain('kelajakda');
+    expect(state.error.value).toContain('The planned time has passed');
   });
   it('keeps frozen title/caption after a newer draft exists and exposes safe cancellation', async () => {
     const source = fixture();
     source.publicationOperations = [operation(source)];
     source.drafts = [{ ...source.drafts[0]!, title: 'New title', caption: 'New caption', revision: 3 }];
     const state = desk(source);
+    const cancel = vi
+      .spyOn(deliveriesApi, 'cancelSchedule')
+      .mockResolvedValue(ResultExtensions.ok({ ...source.schedules[0]!, status: 'cancelled' }));
     const wrapper = render(DeliveryPanel, state, { plan: source.schedules[0] });
     expect(wrapper.text()).toContain('Nimcha');
     expect(wrapper.text()).toContain('Reviewed exact caption');
     expect(wrapper.text()).not.toContain('New caption');
-    await button(wrapper, 'Navbatni bekor qilish').trigger('click');
-    expect(state.cancelSchedule).toHaveBeenCalledWith('plan');
+    await button(wrapper, 'Cancel queue item').trigger('click');
+    expect(cancel).not.toHaveBeenCalled();
+    await button(wrapper, 'Cancel delivery').trigger('click');
+    await flushPromises();
+    expect(cancel).toHaveBeenCalledWith('plan', source.schedules[0]!.scheduledAt);
   });
-  it('blocks multiple photos and overlong captions without implying truncation', () => {
+  it('leaves the limits of the post itself to the API', () => {
     const source = fixture();
     source.drafts[0]!.mediaIds = ['front', 'front'];
     source.drafts[0]!.caption = 'x'.repeat(1025);
-    const reasons = DeliveryExtensions.blockers(source, source.schedules[0]!);
-    expect(reasons.join(' ')).toContain('bitta tasvir');
-    expect(reasons.join(' ')).toContain('1024');
+    expect(DeliveryExtensions.blockers(source, source.schedules[0]!, source.drafts[0])).toEqual([]);
   });
 });
 
@@ -268,7 +297,13 @@ describe('saved metric evidence', () => {
     op.connectionId = 'x';
     op.snapshot.identity.provider = 'x';
     op.snapshot.identity.connectionId = 'x';
-    op.receipt = { provider: 'telegram', stage: 'published', externalId: '42', relatedIds: { chat_id: '-100123' } };
+    op.receipt = {
+      provider: 'telegram',
+      stage: 'published',
+      externalId: '42',
+      relatedIds: { chat_id: '-100123' },
+      confirmation: null,
+    };
     source.publicationOperations = [op];
     const state = desk(source);
     const cache: MetricCacheModel = {
@@ -297,22 +332,18 @@ describe('saved metric evidence', () => {
     await flushPromises();
     expect(state.getMetrics).toHaveBeenCalledTimes(1);
     expect(state.refreshMetrics).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain('Kuzatildi:');
-    await button(wrapper, 'Kanaldan yangilash').trigger('click');
+    expect(wrapper.text()).toContain('Observed:');
+    await button(wrapper, 'Refresh from channel').trigger('click');
     await flushPromises();
     expect(state.refreshMetrics).toHaveBeenCalledTimes(1);
-    expect(wrapper.text()).not.toContain('Safe failure');
-    expect(feedbackBus.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ description: expect.stringContaining('Safe failure') }),
-    );
-    expect(wrapper.text()).toContain('Ko‘rishlar: 0');
+    expect(wrapper.text()).toContain('Views: 0');
   });
   it('disables provider reads when metrics gate is off while showing old cache', async () => {
     const state = desk();
     state.workspace.value!.deliverySettings!.metricReadsEnabled = false;
     const wrapper = render(ObservedMetricsPanel, state, { plan: state.workspace.value!.schedules[0] });
     await flushPromises();
-    expect(button(wrapper, 'Kanaldan yangilash').attributes('disabled')).toBeDefined();
+    expect(button(wrapper, 'Refresh from channel').attributes('disabled')).toBeDefined();
     expect(state.refreshMetrics).not.toHaveBeenCalled();
   });
 });
@@ -323,8 +354,8 @@ describe('source-linked wording review', () => {
     const wrapper = render(SourceImageAnalysisPanel, state);
     await flushPromises();
     await wrapper.find('input[type=checkbox]').setValue(true);
-    expect(button(wrapper, 'Tasvirlarni tahlil qilish').attributes('disabled')).toBeDefined();
-    await button(wrapper, 'Xizmat holatini yangilash').trigger('click');
+    expect(button(wrapper, 'Analyse images').attributes('disabled')).toBeDefined();
+    await button(wrapper, 'Refresh service status').trigger('click');
     expect(state.refresh).toHaveBeenCalledTimes(1);
     expect(state.analyzeSources).not.toHaveBeenCalled();
   });
@@ -334,7 +365,7 @@ describe('source-linked wording review', () => {
     status: 'ready' as const,
     provider: 'openai',
     model: 'test-model',
-    locale: 'uz',
+    locale: 'uz' as const,
     prompt: '',
     sources: [{ assetId: 'front', sha256: 'immutable-hash', fileName: 'front.png', provenance: 'Test source' }],
     suggestedText: 'Original source suggestion',
@@ -351,7 +382,7 @@ describe('source-linked wording review', () => {
     await flushPromises();
     expect(state.analyzeSources).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('Original source suggestion');
-    expect(button(wrapper, 'Postda ishlatish').attributes('disabled')).toBeDefined();
+    expect(button(wrapper, 'Use in post').attributes('disabled')).toBeDefined();
     expect(state.reviewedCopy.value).toBeNull();
   });
   it('preserves text typed after a review submission and requires another save before reuse', async () => {
@@ -367,7 +398,7 @@ describe('source-linked wording review', () => {
     const wrapper = render(SourceImageAnalysisPanel, state);
     await flushPromises();
     await wrapper.find('#review-text').setValue('Reviewed A');
-    await button(wrapper, 'Tekshirilgan matnni saqlash').trigger('click');
+    await button(wrapper, 'Save reviewed text').trigger('click');
     await wrapper.find('#review-text').setValue('Newer B');
     resolve(
       ResultExtensions.ok({
@@ -381,7 +412,7 @@ describe('source-linked wording review', () => {
     await flushPromises();
     expect((wrapper.find('#review-text').element as HTMLTextAreaElement).value).toBe('Newer B');
     expect(wrapper.text()).toContain('Original source suggestion');
-    expect(button(wrapper, 'Postda ishlatish').attributes('disabled')).toBeDefined();
+    expect(button(wrapper, 'Use in post').attributes('disabled')).toBeDefined();
   });
   it('offers only saved reviewed text to a draft without changing catalogue records', async () => {
     const state = desk();
@@ -399,7 +430,7 @@ describe('source-linked wording review', () => {
     const original = structuredClone(state.workspace.value!.products);
     const wrapper = render(SourceImageAnalysisPanel, state);
     await flushPromises();
-    await button(wrapper, 'Postda ishlatish').trigger('click');
+    await button(wrapper, 'Use in post').trigger('click');
     expect(state.reviewedCopy.value).toEqual({ analysisId: 'analysis', revision: 2, text: 'Reviewed copy' });
     expect(state.navigate).toHaveBeenCalledWith('/posts/new');
     expect(state.workspace.value!.products).toEqual(original);
@@ -414,8 +445,8 @@ describe('source-linked wording review', () => {
     const source = state.workspace.value!;
     state.workspace.value = { ...source, assets: [{ ...source.assets[0]!, sha256: 'changed' }] };
     await flushPromises();
-    expect(button(wrapper, 'Postda ishlatish').attributes('disabled')).toBeDefined();
-    expect(button(wrapper, 'Tekshirilgan matnni saqlash').attributes('disabled')).toBeDefined();
-    expect(wrapper.text()).toContain('Manba izi o‘zgargan');
+    expect(button(wrapper, 'Use in post').attributes('disabled')).toBeDefined();
+    expect(button(wrapper, 'Save reviewed text').attributes('disabled')).toBeDefined();
+    expect(wrapper.text()).toContain('The source has changed');
   });
 });

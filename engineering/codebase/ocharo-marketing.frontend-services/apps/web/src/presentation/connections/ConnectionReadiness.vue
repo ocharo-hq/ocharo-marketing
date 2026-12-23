@@ -1,25 +1,42 @@
 <script setup lang="ts">
+import RightsButton from '@ocharomarketing/connect/RightsButton.vue';
+import { useRights } from '@ocharomarketing/connect/UseRights';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed } from 'vue';
-import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import StatusIndicator from '../common/StatusIndicator.vue';
 import { useMarketingWorkspace } from '../../application/common';
 import { type ConnectionModel } from '../../domain/marketing';
-const { t: ui, formatDate } = useUiLocale();
+const { t: ui, formatDate, formatNumber } = useUiLocale();
+
+/** @internal The English source of who may read a channel account. */
+const ApproversOnly = 'Only people with approval access can verify a channel account.';
 
 /** Separates configuration, verified destination and execution permission. */
 defineOptions({ name: 'ConnectionReadiness' });
 const props = defineProps<{ connection: ConnectionModel }>();
 const desk = useMarketingWorkspace();
+const { approvalRefusal } = useRights(ApproversOnly);
 const canVerify = computed(
   () =>
     desk.workspace.value?.deliverySettings?.accountVerificationEnabled === true && props.connection.canVerify === true,
 );
-/** Verification is an explicit read-only provider call, never a publish action. */
+/** What the button does, or why it cannot. */
+const note = computed(() => {
+  if (approvalRefusal.value) return approvalRefusal.value;
+  return canVerify.value
+    ? 'This button reads channel data. It does not send a post.'
+    : 'External account verification is unavailable. Configuration does not authorize delivery.';
+});
+/** Reads the account from the channel, and tells how many queued posts wait for a new review because it changed. */
 async function verify() {
   if (!canVerify.value) return;
   const result = await desk.verifyConnection(props.connection.id);
-  if (result.ok) desk.notice.value = 'Kanalning akkaunt va manzil holati tekshirildi.';
+  if (!result.ok) return;
+  const checked = 'The channel account and destination status were checked.';
+  const { heldCount = 0 } = result.value;
+  desk.notice.value = heldCount
+    ? `${checked} Queued posts held until you review them again: ${formatNumber(heldCount)}.`
+    : checked;
 }
 </script>
 <template>
@@ -59,21 +76,17 @@ async function verify() {
     <p v-if="connection.safeMessage" class="mt-3 text-xs leading-6 text-muted-foreground">
       {{ ui(connection.safeMessage) }}
     </p>
-    <Button
-      class="mt-4"
+    <RightsButton
+      needs="approve"
+      :approvers-only="ApproversOnly"
+      class="mt-4 min-h-11 lg:min-h-0"
       size="sm"
       variant="outline"
       :is-disabled="!canVerify || desk.busy.value !== null"
       :is-loading="desk.busy.value === 'verify'"
       @click="verify"
-      >{{ ui('Verify account') }}</Button
+      >{{ ui('Verify account') }}</RightsButton
     >
-    <p class="mt-2 text-[11px] leading-5 text-muted-foreground">
-      {{
-        canVerify
-          ? ui('This button reads channel data. It does not send a post.')
-          : ui('External account verification is unavailable. Configuration does not authorize delivery.')
-      }}
-    </p>
+    <p class="mt-2 text-[11px] leading-5 text-muted-foreground">{{ ui(note) }}</p>
   </div>
 </template>

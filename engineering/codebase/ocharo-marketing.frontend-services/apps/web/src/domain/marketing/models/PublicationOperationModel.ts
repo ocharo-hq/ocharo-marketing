@@ -1,3 +1,5 @@
+import type { PublicationStatus } from '../enums/PublicationStatus';
+import type { PublicationAttemptModel } from './PublicationAttemptModel';
 import type { PublicationSnapshotModel } from './PublicationSnapshotModel';
 import type { ProviderReceiptModel } from './ProviderReceiptModel';
 /** Records the frozen delivery intent and its actual outcome. */
@@ -7,7 +9,7 @@ export interface PublicationOperationModel {
   provider: string;
   connectionId: string;
   connectionRevision: number;
-  status: string;
+  status: PublicationStatus;
   phase: string;
   dueAt: string;
   authorizedAt: string;
@@ -16,7 +18,15 @@ export interface PublicationOperationModel {
   message: string | null;
   receipt: ProviderReceiptModel | null;
   snapshot: PublicationSnapshotModel;
+  /** When an unsent post is tried again, `null` while no attempt waits. */
+  nextAttemptAt: string | null;
+  /** The plan's earlier deliveries, oldest first. */
+  priorAttempts: PublicationAttemptModel[];
   canCancel: boolean;
+  /** Whether an operator can settle the outcome by their own word. */
+  canConfirm: boolean;
+  /** Whether a new queue action can replace this delivery. */
+  canQueueAgain: boolean;
   canReconcile: boolean;
   reconciliationMessage: string;
 }

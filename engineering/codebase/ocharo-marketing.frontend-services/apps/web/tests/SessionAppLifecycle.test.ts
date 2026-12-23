@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, ref, type Ref } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import MarketingRoot from '../src/bootstrap/AppRoot.vue';
+import AppBoot from '@ocharomarketing/connect/AppBoot.vue';
 import MarketingLayout from '../src/bootstrap/AppLayout.vue';
-import EditorialRoot from '../../editorial/src/bootstrap/AppRoot.vue';
 import EditorialLayout from '../../editorial/src/bootstrap/AppLayout.vue';
 
 const controls = vi.hoisted(() => ({
@@ -59,9 +58,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-for (const [name, root, layout] of [
-  ['Marketing', MarketingRoot, MarketingLayout],
-  ['Editorial', EditorialRoot, EditorialLayout],
+for (const [name, app, layout] of [
+  ['Marketing', 'marketing', MarketingLayout],
+  ['Editorial', 'editorial', EditorialLayout],
 ] as const) {
   describe(`${name} private editor lifecycle`, () => {
     it('waits for authentication and keeps the mounted draft when the session expires', async () => {
@@ -78,10 +77,12 @@ for (const [name, root, layout] of [
       });
       await router.push('/');
       await router.isReady();
-      const wrapper = mount(root, {
+      const wrapper = mount(AppBoot, {
+        props: { app, base: '/' },
         global: {
           plugins: [router],
           stubs: {
+            BootSplash: true,
             FeedbackToastHost: true,
             RouteAnnouncer: true,
             AppErrorBoundary: { template: '<slot />' },

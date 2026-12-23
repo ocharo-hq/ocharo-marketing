@@ -6,14 +6,12 @@ import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import { MarketingWorkspaceKey, type MarketingWorkspace } from '../src/application/common';
 import type { ScheduleModel } from '../src/domain/marketing';
 import ObservedMetricsPanel from '../src/presentation/results/ObservedMetricsPanel.vue';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 const getMetrics = vi.fn(),
   refreshMetrics = vi.fn();
 let wrapper: VueWrapper;
 beforeEach(() => {
   getMetrics.mockReset();
   refreshMetrics.mockReset();
-  useUiLocale().setUiLocale('en');
 });
 afterEach(() => wrapper?.unmount());
 function render() {

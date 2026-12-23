@@ -1,113 +1,184 @@
 import { computed, ref, shallowRef } from 'vue';
 import { integrationSession } from '@ocharomarketing/connect';
-import type {
-  ArticleDetail,
-  ArticleInput,
-  CatalogueProduct,
-  MediaView,
-  RevisionSummary,
-} from '../../domain/blog/BlogModels';
-import { emptyArticle, publishBlockers, readingStats, slugify, toInput } from '../../domain/blog/BlogRules';
-import { blogApi, describeFailure } from '../../integration/blog';
-import { useBlogStore } from './BlogStore';
-import { formatWhen } from '../../domain/blog/UzDates';
+import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
+import { TashkentExtensions } from '@ocharomarketing/connect/TashkentExtensions';
+import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
+import { useVersionedForm } from '@ocharomarketing/connect/UseVersionedForm';
+import type { ApiFailure } from '@wod-sdk-beta/fe/foundation/http';
+import { ResultExtensions, type Result } from '@wod-sdk-beta/fe/foundation/results';
+import type { ArticleDetail, ArticleInput, RevisionSummary } from '../../domain/blog/BlogModels';
+import {
+  emptyArticle,
+  publishBlockers,
+  readingStats,
+  returnRefusal,
+  saveRefusals,
+  slugify,
+  toInput,
+} from '../../domain/blog/BlogRules';
+import { ConflictExtensions } from '../../domain/blog/ConflictExtensions';
+import { blogApi } from '../../integration/blog';
+import { BothShownNotice, useBlogStore } from './BlogStore';
+import { useSiteRights } from './UseSiteRights';
+import { useStoryLibraries } from './UseStoryLibraries';
 
-/** Edits one story: load, dirty tracking, save, lifecycle commands, media, catalogue pieces and history. */
+/** The result of one story write. */
+type StoryWrite = Awaited<ReturnType<typeof blogApi.update>>;
+
+/** Edits one story: load, dirty tracking, save, save conflicts, lifecycle commands, libraries and history. */
 export function useArticleEditor() {
   const store = useBlogStore();
-  const detail = shallowRef<ArticleDetail | null>(null);
-  const receipt = shallowRef<{ id: string; revision: number } | null>(null);
-  const draft = ref<ArticleInput | null>(null);
-  const baseline = ref('');
-  const busy = ref(false);
+  const { formatWhen } = useUiLocale();
+  const { editRefusal, approvalRefusal } = useSiteRights();
+  const libraries = useStoryLibraries();
+  /** The note the next save leaves in the history. */
+  let changeSummary: string | undefined;
+  const edit = useVersionedForm<ArticleInput, ArticleDetail>({
+    toForm: ({ document, revision }) => toInput(document, revision),
+    merge: ConflictExtensions.mergeStory,
+    read: ({ id }) => read(id),
+    save: (edits, { id, revision }) =>
+      confirm(blogApi.update(id, { ...edits, changeSummary, expectedRevision: revision })),
+    create: (edits) => confirm(blogApi.create({ ...edits, changeSummary })),
+    recover,
+    onRefused: (failure) => store.fail(requestFailureMessage(failure)),
+  });
+  const { saved: detail, form: draft, conflict, overlaps, doubles, isDirty: dirty } = edit;
+  /** Whether a publishing act runs. */
+  const isActing = ref(false);
+  const busy = computed(() => edit.isSaving.value || isActing.value);
   const loading = ref(false);
-  const canEdit = computed(
-    () => integrationSession.value?.active === true && integrationSession.value.canEdit === true,
-  );
   const history = shallowRef<RevisionSummary[]>([]);
-  const media = shallowRef<MediaView[]>([]);
-  const products = shallowRef<CatalogueProduct[]>([]);
+  const historyFailed = ref(false);
   const previewNonce = ref(0);
   const slugTouched = ref(false);
+  let historyReads = 0;
 
-  const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== baseline.value);
   const stats = computed(() => (draft.value ? readingStats(draft.value) : { words: 0, minutes: 1 }));
   const blockers = computed(() => (draft.value ? publishBlockers(draft.value) : []));
+  const refusals = computed(() => (draft.value ? saveRefusals(draft.value) : []));
+  const returning = computed(() => (detail.value ? returnRefusal(detail.value.document, store.topicKeys.value) : null));
 
-  function adopt(next: ArticleDetail) {
-    detail.value = next;
-    receipt.value = { id: next.id, revision: next.revision };
-    draft.value = toInput(next.document, next.revision);
-    baseline.value = JSON.stringify(draft.value);
+  /** Follows the stored version on screen: its address, its preview and its topic. */
+  function follow() {
     slugTouched.value = true;
     previewNonce.value += 1;
+    // Someone may have made the story's topic after this tab read the topics.
+    if (detail.value && store.topicKeys.value?.includes(detail.value.document.topic) === false)
+      void store.reloadTopics();
   }
 
-  async function loadHistory() {
-    if (!detail.value) return;
-    const result = await blogApi.revisions(detail.value.id);
+  /** Reads the saved revisions; nothing waits for them, and only the newest read counts. */
+  async function loadHistory(id = detail.value?.id) {
+    if (!id) return;
+    const read = ++historyReads;
+    const result = await blogApi.revisions(id);
+    if (read !== historyReads) return;
+    historyFailed.value = !result.ok;
     if (result.ok) history.value = result.value;
   }
 
-  async function run(
-    action: () => Promise<
-      { ok: true; value: ArticleDetail } | { ok: false; failure: Parameters<typeof describeFailure>[0] }
-    >,
-    message: string,
-  ) {
-    busy.value = true;
-    const result = await action();
-    busy.value = false;
-    if (!result.ok) {
-      store.fail(describeFailure(result.failure));
-      return false;
-    }
-    receipt.value = { id: result.value.id, revision: result.value.revision };
+  async function read(id: string) {
     loading.value = true;
-    const current = await blogApi.get(result.value.id);
+    const result = await blogApi.get(id);
     loading.value = false;
-    if (!current.ok) {
-      store.fail('Saved successfully. The current view could not refresh. Your local edits are preserved.');
-      return false;
+    return result;
+  }
+
+  /** Reads a written story again; without that read, the write's own answer shows what is stored. */
+  async function confirm(write: Promise<StoryWrite>): Promise<StoryWrite> {
+    const written = await write;
+    if (!written.ok) return written;
+    const current = await read(written.value.id);
+    return current.ok ? current : written;
+  }
+
+  /** Finds the story a create without an answer made: one address belongs to one story. */
+  async function recover(lost: ArticleInput): Promise<Result<ArticleDetail | null, ApiFailure>> {
+    const listed = await blogApi.list({ q: lost.slug });
+    if (!listed.ok) return listed;
+    const summary = listed.value.find(({ slug }) => slug === lost.slug);
+    if (!summary) return ResultExtensions.ok(null);
+    const found = await read(summary.id);
+    return !found.ok || edit.isMine(found.value) ? found : ResultExtensions.ok(null);
+  }
+
+  /** Runs a publishing act on the stored story; a version saved meanwhile opens instead. */
+  async function run(act: (story: ArticleDetail) => Promise<StoryWrite>, message: string) {
+    const story = detail.value;
+    if (!story || busy.value) return false;
+    isActing.value = true;
+    try {
+      const result = await confirm(act(story));
+      if (result.ok) edit.adopt(result.value);
+      else {
+        const current = result.failure.status === 409 ? await read(story.id) : null;
+        // The same revision means something else stood in the way.
+        if (!current?.ok || !edit.receive(current.value)) {
+          store.fail(requestFailureMessage(result.failure));
+          return false;
+        }
+        store.fail('This story changed elsewhere. Its current version is open now; check it, then try again.');
+      }
+      follow();
+      void loadHistory();
+      if (result.ok) store.succeed(message);
+      return result.ok;
+    } finally {
+      isActing.value = false;
     }
-    adopt(current.value);
-    await loadHistory();
-    store.succeed(message);
-    return true;
+  }
+
+  /** Reports a save; resolves the story's id once it is stored. */
+  async function report(write: () => Promise<boolean>, summary?: string) {
+    if (busy.value) return null;
+    changeSummary = summary;
+    if (!(await write()) || !detail.value) return null;
+    follow();
+    void loadHistory();
+    store.succeed('Story saved.');
+    return detail.value.id;
   }
 
   return {
+    ...libraries,
     detail,
-    receipt,
     draft,
+    conflict,
+    /** What both people changed since the draft started, in words. */
+    overlaps,
+    /** Their sections, sources and tags that may be a rewrite of mine, in words. */
+    doubles,
     dirty,
     busy,
     loading,
-    canEdit,
+    /** Whether the signed-in person may change the story now; without a session nobody may. */
+    canEdit: computed(() => integrationSession.value?.canEdit === true),
+    editRefusal,
+    approvalRefusal,
     history,
-    media,
-    products,
+    historyFailed,
     stats,
     blockers,
+    refusals,
+    /** Why the archived story cannot come back, or `null`. */
+    returnRefusal: returning,
     previewNonce,
+    loadHistory,
     async load(id: string) {
-      loading.value = true;
-      const result = await blogApi.get(id);
-      loading.value = false;
+      void loadHistory(id);
+      const result = await read(id);
       if (!result.ok) {
-        store.fail(describeFailure(result.failure));
+        store.fail(requestFailureMessage(result.failure));
         return false;
       }
-      adopt(result.value);
-      await loadHistory();
+      edit.adopt(result.value);
+      follow();
       return true;
     },
     startNew(topic: string) {
-      detail.value = null;
-      receipt.value = null;
+      edit.start(emptyArticle(topic));
       history.value = [];
-      draft.value = emptyArticle(topic);
-      baseline.value = JSON.stringify(draft.value);
       slugTouched.value = false;
     },
     titleChanged() {
@@ -116,77 +187,47 @@ export function useArticleEditor() {
     slugEdited() {
       slugTouched.value = true;
     },
-    async loadLibraries() {
-      const [m, p] = await Promise.all([blogApi.media(), blogApi.catalogue()]);
-      if (m.ok) media.value = m.value;
-      if (p.ok) products.value = p.value;
+    save: (summary?: string) => report(edit.submit, summary),
+    /** Lays the unsaved edits over the version saved meanwhile and saves the result. */
+    keepMine(summary?: string) {
+      if (doubles.value.length) store.succeed(BothShownNotice);
+      return report(edit.keepMine, summary);
     },
-    async upload(file: File) {
-      const result = await blogApi.upload(file);
-      if (!result.ok) {
-        store.fail(describeFailure(result.failure));
-        return null;
-      }
-      const current = await blogApi.media();
-      if (current.ok) media.value = current.value;
-      else store.fail(describeFailure(current.failure));
-      return result.value;
+    /** Drops the unsaved edits and opens the version saved meanwhile. */
+    takeTheirs() {
+      if (!conflict.value || busy.value) return;
+      edit.takeTheirs();
+      follow();
+      void loadHistory();
     },
-    async save(changeSummary?: string) {
-      const value = draft.value;
-      if (!value) return null;
-      const payload = { ...value, changeSummary, expectedRevision: receipt.value?.revision ?? value.expectedRevision };
-      const id = receipt.value?.id ?? detail.value?.id;
-      const ok = await run(() => (id ? blogApi.update(id, payload) : blogApi.create(payload)), 'Hikoya saqlandi.');
-      return ok ? (detail.value?.id ?? null) : null;
+    publish: () => run(({ id, revision }) => blogApi.publish(id, revision), 'Story published. It is on the site now.'),
+    /** Schedules the story for a date-time input's value, read as Tashkent time. */
+    async schedule(wallTime: string) {
+      const at = TashkentExtensions.toInstant(wallTime);
+      if (at) return run(({ id, revision }) => blogApi.schedule(id, revision, at), `Scheduled: ${formatWhen(at)}.`);
+      store.fail('Choose a date and time.');
+      return false;
     },
-    publish() {
-      const d = detail.value;
-      return d
-        ? run(() => blogApi.publish(d.id, d.revision), 'Hikoya nashr qilindi — saytda ko‘rinadi.')
-        : Promise.resolve(false);
-    },
-    schedule(localDateTime: string) {
-      const d = detail.value;
-      if (!d) return Promise.resolve(false);
-      const at = new Date(localDateTime);
-      if (Number.isNaN(at.getTime())) {
-        store.fail('Sana va vaqtni tanlang.');
-        return Promise.resolve(false);
-      }
-      return run(() => blogApi.schedule(d.id, d.revision, at.toISOString()), `Rejalashtirildi: ${formatWhen(at)}.`);
-    },
-    unpublish() {
-      const d = detail.value;
-      return d
-        ? run(() => blogApi.unpublish(d.id, d.revision), 'Hikoya saytdan olindi (qoralama).')
-        : Promise.resolve(false);
-    },
-    archive() {
-      const d = detail.value;
-      return d ? run(() => blogApi.archive(d.id, d.revision), 'Hikoya arxivlandi.') : Promise.resolve(false);
-    },
-    restore(revision: number) {
-      const d = detail.value;
-      return d
-        ? run(() => blogApi.restore(d.id, revision, d.revision), `${revision}-versiya tiklandi.`)
-        : Promise.resolve(false);
-    },
+    unpublish: () => run(({ id, revision }) => blogApi.unpublish(id, revision), 'The story is a draft now.'),
+    archive: () => run(({ id, revision }) => blogApi.archive(id, revision), 'Story archived.'),
+    restore: (revision: number) =>
+      run((story) => blogApi.restore(story.id, revision, story.revision), `Revision ${revision} restored.`),
     async translate(language: string) {
       const d = detail.value;
-      if (!d) return null;
-      busy.value = true;
+      if (!d || busy.value) return null;
+      isActing.value = true;
       const result = await blogApi.translate(d.id, language);
-      busy.value = false;
+      isActing.value = false;
       if (!result.ok) {
-        store.fail(describeFailure(result.failure));
+        store.fail(requestFailureMessage(result.failure));
         return null;
       }
-      store.succeed('Tarjima qoralamasi yaratildi — matnni shu tilga o‘giring va nashr qiling.');
+      store.succeed('Edition draft created. Translate its text, then publish it.');
       return result.value.id;
     },
     reset() {
-      if (detail.value) adopt(detail.value);
+      edit.discard();
+      follow();
     },
   };
 }

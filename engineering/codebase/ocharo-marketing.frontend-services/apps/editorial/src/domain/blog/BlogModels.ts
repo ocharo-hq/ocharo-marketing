@@ -76,6 +76,8 @@ export interface ArticleDetail {
   updatedAt: string;
   readMinutes: number;
   words: number;
+  /** Why a scheduled story cannot go live; `null` for any other story. */
+  scheduleRefusal: string | null;
 }
 
 export interface ArticleSummary {
@@ -97,6 +99,20 @@ export interface ArticleSummary {
   updatedAt: string;
   language: string;
   translationKey: string | null;
+  /** Why a scheduled story cannot go live; `null` for any other story. */
+  scheduleRefusal: string | null;
+}
+
+/** What the editor needs to know of another story: to link it, or to open its edition. */
+export type StoryOption = Pick<
+  ArticleSummary,
+  'id' | 'slug' | 'title' | 'status' | 'publication' | 'language' | 'translationKey'
+>;
+
+/** The drafts an import of the research pack created, and the addresses it left as they were. */
+export interface ResearchImport {
+  created: string[];
+  skipped: string[];
 }
 
 export interface RevisionSummary {
@@ -117,7 +133,9 @@ export interface TopicDocument {
   short: string;
   description: string;
   sortOrder: number;
-  translations?: Record<string, TopicText> | null;
+  translations: Record<string, TopicText> | null;
+  /** The revision the topic was read at; 0 while it is new. */
+  revision: number;
 }
 
 export interface SiteLink {

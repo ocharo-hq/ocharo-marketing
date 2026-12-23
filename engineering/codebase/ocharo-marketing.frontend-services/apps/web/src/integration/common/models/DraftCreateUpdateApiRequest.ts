@@ -1,4 +1,4 @@
-import type { DraftCompositionModel } from '../../../domain/marketing';
+import type { ChannelType, DraftCompositionModel, LocaleType } from '../../../domain/marketing';
 
 /** Defines the DraftCreateUpdateApiRequest wire payload. */
 export interface DraftCreateUpdateApiRequest {
@@ -12,13 +12,13 @@ export interface DraftCreateUpdateApiRequest {
   presetId: string;
 
   /** The locale value. */
-  locale: string;
+  locale: LocaleType;
 
   /** The caption value. */
   caption: string;
 
   /** The channels value. */
-  channels: string[];
+  channels: ChannelType[];
 
   /** The mediaIds value. */
   mediaIds: string[];

@@ -1,31 +1,19 @@
 /** The Ocharo apps a signed-in operator moves between, and the public sites they publish to. */
 export const OcharoAppKind = {
-  Workspace: "workspace",
-  PublicSite: "public-site",
+  Workspace: 'workspace',
+  PublicSite: 'public-site',
 } as const;
 
 export type OcharoAppKind = (typeof OcharoAppKind)[keyof typeof OcharoAppKind];
 
 /** Names one destination in the app menu. */
 export type OcharoAppKey =
-  | "desk"
-  | "catalogue"
-  | "studio"
-  | "marketing"
-  | "editorial"
-  | "brand"
-  | "events"
-  | "atlas"
-  | "wear"
-  | "blog";
+  'desk' | 'catalogue' | 'studio' | 'marketing' | 'editorial' | 'brand' | 'events' | 'atlas' | 'wear' | 'blog';
 
 /** One destination in the app menu. */
 export interface OcharoApp {
   readonly key: OcharoAppKey;
-  /**
-   * The label's message key: its English source, or an `Apps menu:` key where the word means something else elsewhere
-   * (`Apps menu: Editorial`, as Desk keys it). The frame translates it.
-   */
+  /** The label's message key, as Desk keys it. */
   readonly label: string;
   /** The message key of the line under the label naming what the app is for. */
   readonly summary: string;
@@ -36,30 +24,30 @@ export interface OcharoApp {
 /** Each destination's configured address; an app without one is left out of the menu. */
 export type OcharoAppAddresses = Readonly<Partial<Record<OcharoAppKey, string>>>;
 
-/** @internal The menu in display order, before configuration supplies the addresses; the same list Desk shows. */
-const OcharoAppEntries: readonly Omit<OcharoApp, "url">[] = [
-  { key: "desk", label: "Desk", summary: "Events, sourcing and products", kind: OcharoAppKind.Workspace },
-  { key: "catalogue", label: "Catalogue", summary: "Products, prices and editions", kind: OcharoAppKind.Workspace },
-  { key: "studio", label: "Studio", summary: "Garments and fabric", kind: OcharoAppKind.Workspace },
-  { key: "marketing", label: "Marketing", summary: "Posts and leads", kind: OcharoAppKind.Workspace },
+/** @internal The menu in display order, without its addresses. */
+const OcharoAppEntries: readonly Omit<OcharoApp, 'url'>[] = [
+  { key: 'desk', label: 'Desk', summary: 'Events, sourcing and products', kind: OcharoAppKind.Workspace },
+  { key: 'catalogue', label: 'Catalogue', summary: 'Products, prices and editions', kind: OcharoAppKind.Workspace },
+  { key: 'studio', label: 'Studio', summary: 'Garments and fabric', kind: OcharoAppKind.Workspace },
+  { key: 'marketing', label: 'Marketing', summary: 'Posts and leads', kind: OcharoAppKind.Workspace },
   {
-    key: "editorial",
-    label: "Apps menu: Editorial",
-    summary: "Apps menu: Blog stories",
+    key: 'editorial',
+    label: 'Apps menu: Editorial',
+    summary: 'Apps menu: Blog stories',
     kind: OcharoAppKind.Workspace,
   },
-  { key: "brand", label: "Brand", summary: "Logo and brand guide", kind: OcharoAppKind.Workspace },
-  { key: "events", label: "Events", summary: "Trade events and deadlines", kind: OcharoAppKind.Workspace },
-  { key: "atlas", label: "Atlas", summary: "Public site", kind: OcharoAppKind.PublicSite },
-  { key: "wear", label: "Wear", summary: "Public site", kind: OcharoAppKind.PublicSite },
-  { key: "blog", label: "Blog", summary: "Public site", kind: OcharoAppKind.PublicSite },
+  { key: 'brand', label: 'Brand', summary: 'Logo and brand guide', kind: OcharoAppKind.Workspace },
+  { key: 'events', label: 'Events', summary: 'Trade events and deadlines', kind: OcharoAppKind.Workspace },
+  { key: 'atlas', label: 'Atlas', summary: 'Public site', kind: OcharoAppKind.PublicSite },
+  { key: 'wear', label: 'Wear', summary: 'Public site', kind: OcharoAppKind.PublicSite },
+  { key: 'blog', label: 'Blog', summary: 'Public site', kind: OcharoAppKind.PublicSite },
 ];
 
 /** Accepts only plain HTTPS links: no credentials, query or fragment that could carry a token. */
 export function resolveOcharoAppUrl(value: string | null | undefined): string | null {
   try {
-    const url = new URL(value ?? "");
-    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash ? url.href : null;
+    const url = new URL(value ?? '');
+    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? url.href : null;
   } catch {
     return null;
   }

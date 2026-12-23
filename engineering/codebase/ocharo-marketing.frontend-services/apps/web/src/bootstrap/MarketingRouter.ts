@@ -9,10 +9,7 @@ export const DocumentTitleSuffix = 'Ocharo Marketing';
 
 const { t } = useUiLocale();
 
-/**
- * A place's metadata. `label` is the English source the breadcrumb and the document title translate; `section` names
- * the sidebar entry the place belongs to, `null` for a place outside every section.
- */
+/** Builds a place's metadata: `label` is its English title; `section` its sidebar entry, `null` outside all. */
 function place(label: string, section: MarketingSection | null): RouteHandle {
   return { label, section, title: () => t(label) };
 }

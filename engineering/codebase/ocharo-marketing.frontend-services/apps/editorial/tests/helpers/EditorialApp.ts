@@ -4,19 +4,16 @@ import { computed, defineComponent, h, ref, type Plugin } from 'vue';
 import { importMetaEnvSource } from '@wod-sdk-beta/fe/foundation/config';
 import { RouterHistoryMode } from '@wod-sdk-beta/fe/router';
 import { configureIntegration, refreshIntegration } from '@ocharomarketing/connect';
+import AppBoot from '@ocharomarketing/connect/AppBoot.vue';
 import { loadOcharoApps, ocharoAppsPlugin } from '@ocharomarketing/connect/OcharoAppsConfig';
 
-import AppRoot from '../../src/bootstrap/AppRoot.vue';
 import { createBlogRouter } from '../../src/bootstrap/BlogRouter';
 import { emptyArticle } from '../../src/domain/blog/BlogRules';
 
 /** The informational version the stubbed `/api/system/status` reports: a release and the commit it was built from. */
 export const ApiVersion = '0.2.0+1a2b3c4d5e6f';
 
-/**
- * What `GET /api/identity/session` answers for one signed-in person, the same in every test, so the
- * identity-change rule never trips.
- */
+/** What `GET /api/identity/session` answers for one person, the same in every test, so no test changes the person. */
 export const SignedIn = {
   isAuthenticated: true,
   person: { sub: 'editor-1', name: null, picture: null, email: null, phoneNumber: null },
@@ -53,22 +50,34 @@ export function blogApplication() {
     history: ref([]),
     media: ref([]),
     products: ref([]),
+    stories: ref([]),
+    failed: { media: false, products: false, stories: false },
+    historyFailed: ref(false),
+    conflict: ref(null),
     stats: ref({ words: 0, minutes: 0 }),
     blockers: ref([]),
+    refusals: ref([]),
+    returnRefusal: ref(null),
+    overlaps: ref([]),
+    doubles: ref([]),
+    editRefusal: ref(null),
+    approvalRefusal: ref(null),
     previewNonce: ref(0),
     load: async () => {},
     loadLibraries: async () => {},
+    upload: vi.fn(),
     startNew: vi.fn(),
   };
   const store = {
     error: ref(null),
     notice: ref(null),
     topics: ref([{ key: 'pieces', short: 'Pieces' }]),
+    topicsFailed: ref(false),
     loadTopics: vi.fn(async () => {}),
     // The attached preview iframe must not load a page in the test DOM.
     links: { preview: () => 'about:blank', media: (value: string) => `/media/${value}/preview` },
   };
-  return { editor, store, loadStoryOptions: async () => [] };
+  return { editor, store };
 }
 
 /** Answers every `min-width` media query for a viewport `width` wide; colour-scheme queries read as light. */
@@ -96,10 +105,7 @@ export interface EditorialAppOptions {
   readonly signOutStatus?: number;
 }
 
-/**
- * Mounts the Studio — the real route table under the frame, with the stand-in list pages the caller mocks — at
- * `path`, the way startup does: the session is read first, then the app mounts. Unknown API reads answer 404.
- */
+/** Mounts the Studio at `path` as startup does: the session is read first; an unknown API read answers 404. */
 export async function mountEditorial(
   path: string,
   options: EditorialAppOptions = {},
@@ -132,11 +138,12 @@ export async function mountEditorial(
   await refreshIntegration();
   const plugins: Plugin[] = [router];
   if (options.runtimeConfig) plugins.push(ocharoAppsPlugin(await loadOcharoApps(importMetaEnvSource(import.meta.env))));
-  const wrapper = mount(AppRoot, {
+  const wrapper = mount(AppBoot, {
+    props: { app: 'editorial', base: '/studio/' },
     attachTo: document.body,
     global: {
       plugins,
-      stubs: { SectionTextEditor: true, CoverImageEditor: true, ImageEditor: true },
+      stubs: { BootSplash: true, SectionTextEditor: true, CoverImageEditor: true, ImageEditor: true },
     },
   });
   await flushPromises();

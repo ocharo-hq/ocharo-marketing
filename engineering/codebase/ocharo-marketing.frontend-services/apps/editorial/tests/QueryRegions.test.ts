@@ -4,17 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
 import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import { blogApi } from '../src/integration/blog';
-import { useArticleList } from '../src/application/blog/UseArticleList';
 import { useSiteAdmin } from '../src/application/blog/UseSiteAdmin';
 import type { ArticleSummary, SettingsEnvelope } from '../src/domain/blog/BlogModels';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import StoriesPage from '../src/presentation/blog/StoriesPage.vue';
 import EditorSkeleton from '../src/presentation/blog/components/EditorSkeleton.vue';
 let wrapper: VueWrapper;
 const scopes: ReturnType<typeof effectScope>[] = [];
-beforeEach(() => {
-  useUiLocale().setUiLocale('en');
-});
+beforeEach(() => {});
 afterEach(() => {
   wrapper?.unmount();
   scopes.splice(0).forEach((scope) => scope.stop());
@@ -34,14 +30,12 @@ function render() {
   return wrapper;
 }
 describe('editorial query result geometry', () => {
-  it('starts pending before its first read can settle, without presenting an unavailable result', () => {
-    const read = vi.spyOn(blogApi, 'list');
-    const scope = effectScope();
-    scopes.push(scope);
-    const list = scope.run(() => useArticleList())!;
-    expect(list.loading.value).toBe(true);
-    expect(list.hasLoaded.value).toBe(false);
-    expect(read).not.toHaveBeenCalled();
+  it('starts pending before its first read can settle, without presenting an unavailable result', async () => {
+    vi.spyOn(blogApi, 'list').mockReturnValue(deferred<never>().promise);
+    render();
+    await flushPromises();
+    expect(wrapper.findAll('tbody tr')).toHaveLength(5);
+    expect(wrapper.text()).not.toContain('Content unavailable');
   });
 
   it('settles an initial story failure without a false empty label or result Retry', async () => {
@@ -78,6 +72,7 @@ describe('editorial query result geometry', () => {
       productCount: 0,
       excerpt: null,
       translationKey: null,
+      scheduleRefusal: null,
     } as ArticleSummary;
     first.resolve(ResultExtensions.ok([story]));
     await flushPromises();
@@ -130,6 +125,7 @@ describe('editorial query result geometry', () => {
       bandAlt: '',
     };
     vi.spyOn(blogApi, 'media').mockResolvedValue(ResultExtensions.ok([]));
+    vi.spyOn(blogApi, 'list').mockResolvedValue(ResultExtensions.ok([]));
     vi.spyOn(blogApi, 'brand').mockResolvedValue(
       ResultExtensions.ok({ connected: false, release: 0, logoSha256: null, links: [] }),
     );

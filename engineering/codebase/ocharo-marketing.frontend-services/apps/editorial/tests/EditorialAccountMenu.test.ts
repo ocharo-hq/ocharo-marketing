@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { integrationAccess, subscribeIntegrationExpired } from '@ocharomarketing/connect';
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import {
   blogApplication,
   EndSessionUrl,
@@ -16,7 +15,6 @@ const app = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<type
 vi.mock('../src/application/blog', () => ({
   useBlogStore: () => app.current.store,
   useArticleEditor: () => app.current.editor,
-  loadStoryOptions: () => app.current.loadStoryOptions(),
 }));
 vi.mock('../src/presentation/blog/StoriesPage.vue', () => ({ default: placeStub('StoriesPage', 'Stories') }));
 vi.mock('../src/presentation/blog/TopicsPage.vue', () => ({ default: placeStub('TopicsPage', 'Topics') }));
@@ -49,7 +47,6 @@ const signedInAs = (person: Record<string, string | null>) => ({
 beforeEach(() => {
   app.current = blogApplication();
   localStorage.clear();
-  useUiLocale().setUiLocale('en');
 });
 afterEach(() => {
   wrapper?.unmount();
@@ -125,6 +122,10 @@ describe('Editorial account menu with an Ocharo session', () => {
     wrapper = (await mountEditorial('/topics', { session: { ...SignedIn, permissions: [] } })).wrapper;
 
     expect(wrapper.get('[aria-label="Ocharo connection"]').text()).toContain('You have read-only access.');
+    expect(wrapper.find('header a[href="/stories/new"]').exists()).toBe(false);
+    const create = wrapper.findAll('header button').find((button) => button.text().startsWith('New story'))!;
+    expect(create.attributes('aria-disabled')).toBe('true');
+    expect(create.text()).toContain('Only people with editing access can do this.');
     expect(integrationAccess.value).toBe(true);
   });
 

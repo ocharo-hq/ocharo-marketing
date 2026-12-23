@@ -5,10 +5,10 @@ import { importMetaEnvSource } from '@wod-sdk-beta/fe/foundation/config';
 import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
 import { RouterHistoryMode } from '@wod-sdk-beta/fe/router';
 import { configureIntegration, refreshIntegration } from '@ocharomarketing/connect';
+import AppBoot from '@ocharomarketing/connect/AppBoot.vue';
 import { loadOcharoApps, ocharoAppsPlugin } from '@ocharomarketing/connect/OcharoAppsConfig';
 
 import { createMarketingWorkspace, MarketingWorkspaceKey } from '../../src/application/common';
-import AppRoot from '../../src/bootstrap/AppRoot.vue';
 import { createMarketingRouter } from '../../src/bootstrap/MarketingRouter';
 import type { WorkspaceModel } from '../../src/domain/marketing';
 import { marketingApi } from '../../src/integration/common';
@@ -16,10 +16,7 @@ import { marketingApi } from '../../src/integration/common';
 /** The informational version the stubbed `/api/system/status` reports: a release and the commit it was built from. */
 export const ApiVersion = '0.1.4+8f2c1d9e4b7a';
 
-/**
- * What `GET /api/identity/session` answers for one signed-in person, the same in every test, so the
- * identity-change rule never trips.
- */
+/** What `GET /api/identity/session` answers for one person, the same in every test, so no test changes the person. */
 export const SignedIn = {
   isAuthenticated: true,
   person: { sub: 'operator-1', name: null, picture: null, email: null, phoneNumber: null },
@@ -28,6 +25,18 @@ export const SignedIn = {
   csrfToken: 'csrf-token',
   expiresAt: '2026-11-04T08:00:00Z',
 };
+
+/** Defines what the signed-in person may do. */
+export interface Rights {
+  readonly canEdit?: boolean;
+  readonly canApprove?: boolean;
+}
+
+/** The same person with fewer rights; without editing access there is no approval access either. */
+export function signedIn({ canEdit = true, canApprove = canEdit }: Rights = {}): Record<string, unknown> {
+  const permissions = [...(canEdit ? ['marketing:edit'] : []), ...(canApprove ? ['marketing:approve'] : [])];
+  return { ...SignedIn, permissions };
+}
 
 /** Identity's end-session page, where a sign-out sends the browser. */
 export const EndSessionUrl = 'https://identity.example.test/connect/endsession?client_id=marketing';
@@ -113,6 +122,7 @@ export function workspaceFixture(drafts = 0): WorkspaceModel {
     connections: [],
     metrics: [],
     generationJobs: [],
+    coverage: { draftsUpdatedAfter: null, schedulesAfter: null },
   };
 }
 
@@ -127,12 +137,13 @@ export interface MarketingAppOptions {
   readonly signOutStatus?: number;
   /** The saved posts the workspace holds. */
   readonly drafts?: number;
+  /** The enquiries nobody answered; without it the search answers 404. */
+  readonly newInquiries?: number;
+  /** Changes the workspace the API answers with. */
+  readonly workspace?: Partial<WorkspaceModel>;
 }
 
-/**
- * Mounts the whole desk — the real route table, the Ocharo frame and the pages — at `path`, the way startup does:
- * the session is read first, then the app mounts. Every unknown API read answers 404.
- */
+/** Mounts the whole desk at `path` as startup does: the session is read first; an unknown API read answers 404. */
 export async function mountMarketing(
   path: string,
   options: MarketingAppOptions = {},
@@ -155,10 +166,20 @@ export async function mountMarketing(
         return options.signOutStatus && options.signOutStatus !== 200
           ? new Response(null, { status: options.signOutStatus })
           : Response.json({ data: { endSessionUrl: EndSessionUrl } });
+      if (pathname === '/api/marketing/inquiries/search' && options.newInquiries !== undefined)
+        return Response.json({
+          items: [],
+          total: options.newInquiries,
+          offset: 0,
+          limit: 1,
+          observedAt: '2026-10-07T06:00:00Z',
+        });
       return Response.json({ title: 'Not found' }, { status: 404 });
     }),
   );
-  vi.spyOn(marketingApi, 'getWorkspace').mockResolvedValue(ResultExtensions.ok(workspaceFixture(options.drafts)));
+  vi.spyOn(marketingApi, 'getWorkspace').mockResolvedValue(
+    ResultExtensions.ok({ ...workspaceFixture(options.drafts), ...options.workspace }),
+  );
   const router = createMarketingRouter({ history: RouterHistoryMode.Memory });
   const workspace = createMarketingWorkspace((target) => {
     void router.push(target);
@@ -169,9 +190,10 @@ export async function mountMarketing(
   await refreshIntegration();
   const plugins: Plugin[] = [router];
   if (options.runtimeConfig) plugins.push(ocharoAppsPlugin(await loadOcharoApps(importMetaEnvSource(import.meta.env))));
-  const wrapper = mount(AppRoot, {
+  const wrapper = mount(AppBoot, {
+    props: { app: 'marketing', base: '/' },
     attachTo: document.body,
-    global: { plugins, provide: { [MarketingWorkspaceKey as symbol]: workspace } },
+    global: { plugins, provide: { [MarketingWorkspaceKey as symbol]: workspace }, stubs: { BootSplash: true } },
   });
   await flushPromises();
   return { wrapper, router };

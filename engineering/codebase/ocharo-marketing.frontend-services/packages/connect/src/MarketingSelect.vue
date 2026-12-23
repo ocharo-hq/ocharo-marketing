@@ -1,16 +1,16 @@
 <script setup lang="ts" generic="T extends string | number">
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, ref, useTemplateRef } from 'vue';
 import {
   SelectPicker,
   SelectPickerTrigger,
   SelectPickerValue,
   SelectPickerContent,
   SelectPickerItem,
-} from "@wod-sdk-beta/fe/presentation/forms";
-import { useUiLocale } from "./UseUiLocale";
+} from '@wod-sdk-beta/fe/presentation/forms';
+import { useUiLocale } from './UseUiLocale';
 
-/** Composes the SDK picker with Marketing labels; the SDK owns focus, keyboard and popup behavior. */
-defineOptions({ name: "MarketingSelect", inheritAttrs: false });
+/** Composes the SDK picker over a plain option list, with native required-form validation. */
+defineOptions({ name: 'MarketingSelect', inheritAttrs: false });
 const props = defineProps<{
   modelValue?: T | null;
   options: ReadonlyArray<{
@@ -27,16 +27,17 @@ const props = defineProps<{
   placeholder?: string;
   searchable?: boolean;
 }>();
-const emit = defineEmits<{ "update:modelValue": [value: T] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: T] }>();
 const { t } = useUiLocale();
-const trigger = useTemplateRef<{ el: HTMLButtonElement | null }>("trigger");
+const trigger = useTemplateRef<{ el: HTMLButtonElement | null }>('trigger');
 const invalid = ref(false);
 const hasValue = computed(
   () =>
-    props.modelValue !== "" &&
-    props.options.some(
-      (option) => option.value === props.modelValue && !option.disabled,
-    ),
+    props.modelValue !== '' && props.options.some((option) => option.value === props.modelValue && !option.disabled),
+);
+/** The value the picker marks; an empty one no option stands for shows the placeholder. */
+const shownValue = computed(() =>
+  props.modelValue === '' && !props.options.some((option) => option.value === '') ? null : (props.modelValue ?? null),
 );
 function focusInvalid(): void {
   invalid.value = true;
@@ -52,13 +53,11 @@ const sdkOptions = computed(() =>
 );
 function disabledByFieldset(): boolean {
   const button = trigger.value?.el;
-  let fieldset = button?.closest("fieldset[disabled]");
+  let fieldset = button?.closest('fieldset[disabled]');
   while (fieldset) {
-    const legend = Array.from(fieldset.children).find(
-      (child) => child.tagName === "LEGEND",
-    );
+    const legend = Array.from(fieldset.children).find((child) => child.tagName === 'LEGEND');
     if (!legend?.contains(button ?? null)) return true;
-    fieldset = fieldset.parentElement?.closest("fieldset[disabled]");
+    fieldset = fieldset.parentElement?.closest('fieldset[disabled]');
   }
   return false;
 }
@@ -66,22 +65,19 @@ function select(value: T | null): void {
   if (
     props.disabled ||
     props.loading ||
-    trigger.value?.el?.matches(":disabled") ||
+    trigger.value?.el?.matches(':disabled') ||
     disabledByFieldset() ||
     value === null
   )
     return;
   invalid.value = false;
-  if (
-    props.options.some((option) => option.value === value && !option.disabled)
-  )
-    emit("update:modelValue", value);
+  if (props.options.some((option) => option.value === value && !option.disabled)) emit('update:modelValue', value);
 }
 </script>
 
 <template>
   <SelectPicker
-    :model-value="modelValue ?? null"
+    :model-value="shownValue"
     :options="sdkOptions"
     :is-disabled="disabled"
     :is-loading="loading"

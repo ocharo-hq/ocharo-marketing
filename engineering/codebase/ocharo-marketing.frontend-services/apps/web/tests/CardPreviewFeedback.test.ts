@@ -1,11 +1,12 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CardPreview from '../src/presentation/common/CardPreview.vue';
+import { integrationSession } from '@ocharomarketing/connect';
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
 const { previewCard } = vi.hoisted(() => ({ previewCard: vi.fn() }));
 vi.mock('../src/application/common', () => ({ useMarketingWorkspace: () => ({ previewCard }) }));
 vi.mock('@wod-sdk-beta/fe/foundation/observers', () => ({ useResizeObserver: vi.fn() }));
-const composition = { productId: 'piece-1', presetId: 'editorial', title: 'A piece', locale: 'en' };
+const composition = { productId: 'piece-1', presetId: 'editorial', title: 'A piece', locale: 'en' } as const;
 let wrapper: ReturnType<typeof mount>;
 beforeEach(() => {
   vi.useFakeTimers();
@@ -13,6 +14,7 @@ beforeEach(() => {
   vi.spyOn(feedbackBus, 'notify');
 });
 afterEach(() => {
+  integrationSession.value = null;
   wrapper?.unmount();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -57,4 +59,18 @@ it('shows neutral retry after a first preview failure without a loading message'
   expect(wrapper.text()).toContain('Preview unavailable');
   expect(wrapper.text()).not.toContain('private');
   expect(wrapper.find('.animate-pulse').exists()).toBe(false);
+});
+it('asks for nothing for somebody who may only read, and says why', async () => {
+  integrationSession.value = { active: true, canEdit: false, canApprove: false };
+  wrapper = mount(CardPreview, { props: { composition } });
+  await finishPreview();
+  expect(previewCard).not.toHaveBeenCalled();
+  expect(wrapper.text()).toContain('Previews are drawn only for people with editing access.');
+  expect(feedbackBus.notify).not.toHaveBeenCalled();
+});
+it('keeps the artwork out of the way of the keyboard', async () => {
+  previewCard.mockResolvedValueOnce({ ok: true, value: { html: '<h1>Preview</h1>', issues: [] } });
+  wrapper = mount(CardPreview, { props: { composition } });
+  await finishPreview();
+  expect(wrapper.get('iframe').attributes('tabindex')).toBe('-1');
 });

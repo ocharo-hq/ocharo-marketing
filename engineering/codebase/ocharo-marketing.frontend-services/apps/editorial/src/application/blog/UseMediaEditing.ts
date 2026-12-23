@@ -1,8 +1,9 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { ImageEditRecipeExtensions, type ImageEditRecipe } from '@wod-sdk-beta/fe/domain/imageEditing';
+import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
 import type { MediaView } from '../../domain/blog/BlogModels';
 import type { MediaEditingCapabilities } from '../../domain/blog/MediaEditingModels';
-import { blogApi, describeFailure } from '../../integration/blog';
+import { blogApi } from '../../integration/blog';
 
 /** Owns cancellable preview processing; explicit application creates a separate immutable asset. */
 export function useMediaEditing(source: () => MediaView, allowed: () => boolean) {
@@ -47,7 +48,7 @@ export function useMediaEditing(source: () => MediaView, allowed: () => boolean)
       const result = await blogApi.editingCapabilities(current.signal);
       if (disposed || current.signal.aborted || request !== sequence) return;
       if (result.ok) capabilities.value = result.value;
-      else error.value = describeFailure(result.failure);
+      else error.value = requestFailureMessage(result.failure);
     } catch {
       if (request === sequence && !disposed)
         error.value = 'Image editing capabilities are unavailable. Retry when ready.';
@@ -92,7 +93,7 @@ export function useMediaEditing(source: () => MediaView, allowed: () => boolean)
           JSON.stringify(recipe.value) !== fingerprint
         )
           return null;
-        if (!result.ok) error.value = describeFailure(result.failure);
+        if (!result.ok) error.value = requestFailureMessage(result.failure);
         else {
           clearPreview();
           previewUrl.value = URL.createObjectURL(result.value.blob);
@@ -110,7 +111,7 @@ export function useMediaEditing(source: () => MediaView, allowed: () => boolean)
       )
         return null;
       if (!result.ok) {
-        error.value = describeFailure(result.failure);
+        error.value = requestFailureMessage(result.failure);
         return null;
       }
       return result.value;

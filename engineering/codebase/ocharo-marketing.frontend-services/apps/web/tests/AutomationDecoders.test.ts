@@ -10,6 +10,7 @@ const settings = {
   captionTemplates: { uz: '{name}' },
   autoSyncHours: 0,
   autoFillDays: 14,
+  revision: 3,
 };
 
 describe('automation wire contracts', () => {
@@ -21,6 +22,12 @@ describe('automation wire contracts', () => {
         slots: [{ id: 'tg', channel: 'telegram', days: [1], enabled: true }],
       }),
     ).toBe(false);
+  });
+
+  it('refuses settings without the revision a save is checked against', () => {
+    const { revision, ...unversioned } = settings;
+    expect(revision).toBe(3);
+    expect(MarketingDecoders.accepts(MarketingDecoders.automation, unversioned)).toBe(false);
   });
 
   it('accepts sync, fill and story payloads', () => {

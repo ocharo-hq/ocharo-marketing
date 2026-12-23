@@ -8,10 +8,7 @@ import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { EditorialSections, PublicSitePath, type EditorialSection } from '../../domain/shared/EditorialSections';
 import { SectionIcons } from './ShellIcons';
 
-/**
- * Editorial's sidebar: Stories, Topics and Site settings, then the public site in a new tab. As an icon rail the labels
- * stay for assistive technology and show as tooltips. The frame owns the collapse control.
- */
+/** Renders Editorial's sidebar: Stories, Topics and Site settings, then the public site in a new tab. */
 defineOptions({ name: 'EditorialNav' });
 const props = defineProps<{ current: EditorialSection | null; collapsed: boolean }>();
 const { t } = useUiLocale();

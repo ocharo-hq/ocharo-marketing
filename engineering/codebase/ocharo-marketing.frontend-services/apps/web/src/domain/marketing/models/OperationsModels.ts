@@ -1,3 +1,4 @@
+import type { ChannelType } from '../enums/ChannelType';
 import type { AutomationRunModel } from './AutomationModels';
 import type { DeliverySettingsModel } from './DeliverySettingsModel';
 import type { ScheduleModel } from './ScheduleModel';
@@ -6,7 +7,7 @@ import type { MetricObservationModel } from './MetricObservationModel';
 
 /** An operator-owned plan, independently versioned for each channel. */
 export interface ChannelStrategyModel {
-  channel: string;
+  channel: ChannelType;
   revision: number;
   active: boolean;
   audience: string;
@@ -22,7 +23,7 @@ export interface ChannelStrategyModel {
 /** A manual cumulative snapshot; blank measurements remain unknown. */
 export interface EngagementInput {
   id: string;
-  channel: string;
+  channel: ChannelType;
   postUrl: string;
   title: string;
   scheduleId: string | null;

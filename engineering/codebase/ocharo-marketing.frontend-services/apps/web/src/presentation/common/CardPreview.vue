@@ -18,6 +18,7 @@ export interface CardPreviewProps {
 import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
 import { useErrorToast } from '@ocharomarketing/connect/Feedback';
 import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { useRights } from '@ocharomarketing/connect/UseRights';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue';
 
@@ -28,8 +29,9 @@ const { t: ui } = useUiLocale();
 
 /** Displays self-contained backend artwork without granting script or origin access. */
 defineOptions({ name: 'CardPreview' });
-const props = withDefaults(defineProps<CardPreviewProps>(), { label: 'Post ko‘rinishi', showIssues: true });
+const props = withDefaults(defineProps<CardPreviewProps>(), { label: 'Post preview', showIssues: true });
 const desk = useMarketingWorkspace();
+const { editRefusal } = useRights();
 const frame = useTemplateRef<HTMLElement>('frame');
 const width = ref(300);
 const html = ref('');
@@ -42,6 +44,12 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let controller: AbortController | undefined;
 let requestRevision = 0;
 
+/** Why no preview is on screen. */
+const emptyReason = computed(() => {
+  if (editRefusal.value) return 'Previews are drawn only for people with editing access.';
+  if (error.value) return 'Preview unavailable';
+  return props.composition.productId ? 'No preview yet' : 'Choose a product';
+});
 /** The scaled dimensions preserve the export composition. */
 const frameStyle = computed(() => ({ height: `${width.value * 1.25}px` }));
 /** The frame scales the original 1080-pixel artwork. */
@@ -53,7 +61,7 @@ useResizeObserver(frame, (entry) => {
 
 /** Replaces the proof only when the latest composition finishes. */
 watch(
-  () => [JSON.stringify(props.composition), retry.value],
+  () => [JSON.stringify(props.composition), retry.value, editRefusal.value],
   () => {
     clearTimeout(timer);
     controller?.abort();
@@ -62,7 +70,8 @@ watch(
     loading.value = true;
     error.value = null;
     timer = setTimeout(async () => {
-      if (!props.composition.productId) {
+      // The API draws a card only for somebody who may change one.
+      if (!props.composition.productId || editRefusal.value) {
         html.value = '';
         issues.value = [];
         loading.value = false;
@@ -100,6 +109,7 @@ onScopeDispose(() => {
         :title="ui(label)"
         width="1080"
         height="1350"
+        tabindex="-1"
         class="pointer-events-none absolute left-0 top-0 origin-top-left border-0"
         :style="artworkStyle"
       />
@@ -109,7 +119,9 @@ onScopeDispose(() => {
         <div class="mt-3 h-3 w-1/2 rounded bg-background/60" />
       </div>
       <div v-else-if="!html" class="absolute inset-0 flex flex-col items-center justify-center gap-3 p-5 text-center">
-        <p class="text-sm text-muted-foreground">{{ error ? ui('Preview unavailable') : ui('Choose a product') }}</p>
+        <p class="text-sm text-muted-foreground">
+          {{ ui(emptyReason) }}
+        </p>
         <Button v-if="error" variant="outline" @click="retry++">{{ ui('Try again') }}</Button>
       </div>
     </div>

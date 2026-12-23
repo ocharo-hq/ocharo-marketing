@@ -22,12 +22,16 @@ describe('blog rules', () => {
 
   it('lists what blocks publication', () => {
     const draft = emptyArticle('style');
-    expect(publishBlockers(draft)).toEqual(['qisqa tavsif', 'kirish', 'kamida bitta bo‘lim va paragraf']);
+    expect(publishBlockers(draft)).toEqual([
+      'short description',
+      'introduction',
+      'at least one section, with a paragraph in each',
+    ]);
     draft.excerpt = 'x';
     draft.intro = 'y';
     draft.sections = [{ heading: 'h', paragraphs: ['p'], list: null, sourceIndexes: null }];
     draft.cover = { mediaSha256: 'a', alt: '', caption: '', cardClass: null };
-    expect(publishBlockers(draft)).toEqual(['muqova tavsifi va izohi']);
+    expect(publishBlockers(draft)).toEqual(['cover description and caption']);
   });
 
   it('estimates reading time at 200 words a minute', () => {

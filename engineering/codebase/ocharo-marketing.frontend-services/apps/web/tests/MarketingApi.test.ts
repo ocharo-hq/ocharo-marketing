@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMarketingApi, MarketingDecoders } from '../src/integration/common';
-import { MarketingExtensions } from '../src/domain/marketing';
 import { workspaceFixture } from './helpers/MarketingApp';
 
 describe('marketing wire boundary', () => {
@@ -11,11 +10,14 @@ describe('marketing wire boundary', () => {
         { status: 409 },
       ),
     );
-    const result = await createMarketingApi(fetcher).generate({
-      provider: 'openai',
-      prompt: 'Test',
-      referenceAssetIds: ['front'],
-    });
+    const result = await createMarketingApi(fetcher).generate(
+      {
+        provider: 'openai',
+        prompt: 'Test',
+        referenceAssetIds: ['front'],
+      },
+      'c7a1f0de-0000-4000-8000-000000000001',
+    );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.failure.problem?.detail).toBe('This image provider is not enabled and configured.');
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -138,12 +140,5 @@ describe('marketing wire boundary', () => {
       true,
     );
     expect(MarketingDecoders.accepts(MarketingDecoders.metric, { ...unavailable, value: '0' })).toBe(false);
-  });
-
-  it('converts Tashkent wall time and rejects calendar rollover', () => {
-    expect(MarketingExtensions.toTashkentInstant('2026-10-01T12:30')).toBe('2026-10-01T07:30:00.000Z');
-    expect(MarketingExtensions.toTashkentInstant('2026-02-30T12:30')).toBeNull();
-    expect(MarketingExtensions.toTashkentInstant('2026-10-01T25:30')).toBeNull();
-    expect(MarketingExtensions.toTashkentInstant('Tomorrow')).toBeNull();
   });
 });

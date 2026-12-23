@@ -35,33 +35,15 @@ importers:
         specifier: ^4.6.4
         version: 4.6.4(vue@3.5.43(typescript@5.9.3))
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.14.0
-        version: 9.39.5
-      '@tailwindcss/vite':
-        specifier: ^4.1.0
-        version: 4.3.3(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.0
-      '@vitejs/plugin-vue':
-        specifier: ^5.2.1
-        version: 5.2.4(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))(vue@3.5.43(typescript@5.9.3))
-      '@vue/compiler-sfc':
-        specifier: ^3.5.13
-        version: 3.5.43
       '@vue/test-utils':
         specifier: ^2.4.6
         version: 2.5.1(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@5.9.3))
       eslint:
         specifier: ^9.14.0
         version: 9.39.5(jiti@2.7.0)
-      eslint-plugin-vue:
-        specifier: ^9.32.0
-        version: 9.33.0(eslint@9.39.5(jiti@2.7.0))
-      globals:
-        specifier: ^16.0.0
-        version: 16.5.0
       happy-dom:
         specifier: ^20.11.2
         version: 20.14.5
@@ -74,21 +56,12 @@ importers:
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.13.0
-        version: 8.70.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
       vite:
         specifier: ^6.0.0
         version: 6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0)
-      vite-plugin-mkcert:
-        specifier: ^1.17.8
-        version: 1.17.12(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
       vitest:
         specifier: ^4.1.10
         version: 4.1.11(@types/node@24.19.0)(happy-dom@20.14.5)(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
-      vue-eslint-parser:
-        specifier: ^9.4.3
-        version: 9.4.3(eslint@9.39.5(jiti@2.7.0))
       vue-tsc:
         specifier: ^2.2.0
         version: 2.2.12(typescript@5.9.3)
@@ -113,18 +86,9 @@ importers:
         specifier: ^4.6.4
         version: 4.6.4(vue@3.5.43(typescript@5.9.3))
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.14.0
-        version: 9.39.5
-      '@tailwindcss/vite':
-        specifier: ^4.1.0
-        version: 4.3.3(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.0
-      '@vitejs/plugin-vue':
-        specifier: ^5.2.1
-        version: 5.2.4(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))(vue@3.5.43(typescript@5.9.3))
       '@vue/compiler-sfc':
         specifier: ^3.5.13
         version: 3.5.43
@@ -134,12 +98,6 @@ importers:
       eslint:
         specifier: ^9.14.0
         version: 9.39.5(jiti@2.7.0)
-      eslint-plugin-vue:
-        specifier: ^9.32.0
-        version: 9.33.0(eslint@9.39.5(jiti@2.7.0))
-      globals:
-        specifier: ^16.0.0
-        version: 16.5.0
       happy-dom:
         specifier: ^20.11.2
         version: 20.14.5
@@ -152,21 +110,12 @@ importers:
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.13.0
-        version: 8.70.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
       vite:
         specifier: ^6.0.0
         version: 6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0)
-      vite-plugin-mkcert:
-        specifier: ^1.17.8
-        version: 1.17.12(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
       vitest:
         specifier: ^4.1.10
         version: 4.1.11(@types/node@24.19.0)(happy-dom@20.14.5)(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
-      vue-eslint-parser:
-        specifier: ^9.4.3
-        version: 9.4.3(eslint@9.39.5(jiti@2.7.0))
       vue-tsc:
         specifier: ^2.2.0
         version: 2.2.12(typescript@5.9.3)
@@ -182,6 +131,95 @@ importers:
       vue:
         specifier: ^3.5.13
         version: 3.5.43(typescript@5.9.3)
+      vue-router:
+        specifier: ^4.6.4
+        version: 4.6.4(vue@3.5.43(typescript@5.9.3))
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.0
+      '@vue/test-utils':
+        specifier: ^2.4.6
+        version: 2.5.1(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@5.9.3))
+      eslint:
+        specifier: ^9.14.0
+        version: 9.39.5(jiti@2.7.0)
+      happy-dom:
+        specifier: ^20.11.2
+        version: 20.14.5
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.9
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0)
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.11(@types/node@24.19.0)(happy-dom@20.14.5)(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
+      vue-tsc:
+        specifier: ^2.2.0
+        version: 2.2.12(typescript@5.9.3)
+
+  tooling:
+    dependencies:
+      '@eslint/js':
+        specifier: ^9.14.0
+        version: 9.39.5
+      '@tailwindcss/vite':
+        specifier: ^4.1.0
+        version: 4.3.3(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
+      '@vitejs/plugin-vue':
+        specifier: ^5.2.1
+        version: 5.2.4(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))(vue@3.5.43(typescript@5.9.3))
+      '@vue/compiler-sfc':
+        specifier: ^3.5.13
+        version: 3.5.43
+      '@wod-sdk-beta/fe':
+        specifier: 0.0.97
+        version: 0.0.97(@tanstack/vue-form@1.33.6(vue@3.5.43(typescript@5.9.3)))(@tanstack/vue-query@5.102.8(vue@3.5.43(typescript@5.9.3)))(@vue/test-utils@2.5.1(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@5.9.3)))(tailwindcss@4.3.3)(vue-router@4.6.4(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))
+      eslint:
+        specifier: ^9.14.0
+        version: 9.39.5(jiti@2.7.0)
+      eslint-plugin-vue:
+        specifier: ^9.32.0
+        version: 9.33.0(eslint@9.39.5(jiti@2.7.0))
+      globals:
+        specifier: ^16.0.0
+        version: 16.5.0
+      tailwindcss:
+        specifier: ^4.1.0
+        version: 4.3.3
+      typescript-eslint:
+        specifier: ^8.13.0
+        version: 8.70.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0)
+      vite-plugin-mkcert:
+        specifier: ^1.17.8
+        version: 1.17.12(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.11(@types/node@24.19.0)(happy-dom@20.14.5)(vite@6.4.3(@types/node@24.19.0)(jiti@2.7.0)(lightningcss@1.32.0))
+      vue:
+        specifier: ^3.5.13
+        version: 3.5.43(typescript@5.9.3)
+      vue-eslint-parser:
+        specifier: ^9.4.3
+        version: 9.4.3(eslint@9.39.5(jiti@2.7.0))
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.0
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.9
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
 
 packages:
 
@@ -1186,6 +1224,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   globals@13.24.0:
     resolution: {integrity: sha512-AhO5QUcj8llrbG09iWhPU2B204J1xnPeL8kQmVorSsy+Sjj1sk8gIyh6cUocGmH4L0UuhAJy+hJMRA4mgA4mFQ==}

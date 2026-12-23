@@ -1,3 +1,5 @@
+import type { LocaleType } from '../../../domain/marketing';
+
 /** Defines the CardCreateApiRequest wire payload. */
 export interface CardCreateApiRequest {
   /** The productId value. */
@@ -13,7 +15,7 @@ export interface CardCreateApiRequest {
   subtitle?: string;
 
   /** The locale value. */
-  locale: string;
+  locale: LocaleType;
 
   /** The fabricAssetId value. */
   fabricAssetId?: string;

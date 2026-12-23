@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
+import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
+import { feedbackBus } from '@ocharomarketing/connect/Feedback';
+
+import type { PendingJobModel } from '../src/domain/marketing';
+import { marketingApi } from '../src/integration/common';
 import { ApiVersion, mountMarketing, type MarketingAppOptions } from './helpers/MarketingApp';
 
 /** Where this browser remembers the desktop sidebar's rail choice. */
@@ -15,11 +19,11 @@ async function renderAt(path: string, options: MarketingAppOptions = {}) {
 
 /** Waits for a click's navigation; the first visit to a code-split page loads its module first. */
 async function arrive(router: { currentRoute: { value: { path: string } } }, path: string) {
-  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(path));
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(path), { timeout: 10_000 });
   await flushPromises();
 }
 
-/** The sidebar's section list, in whichever language the interface shows. */
+/** The sidebar's section list. */
 function sidebar() {
   return wrapper!.get('aside').get('nav');
 }
@@ -38,7 +42,6 @@ function popup(selector: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  useUiLocale().setUiLocale('en');
 });
 afterEach(() => {
   wrapper?.unmount();
@@ -156,25 +159,54 @@ describe('Ocharo frame in Marketing', () => {
     expect(wrapper!.get('nav[aria-label="You are here"]').text()).toBe('CreatePostsNew post');
   });
 
-  it('renames the sections and the place in the chosen interface language', async () => {
-    await renderAt('/channels');
-
-    useUiLocale().setUiLocale('uz');
-    await flushPromises();
-
-    expect(sidebar().get('[aria-current="page"]').text()).toBe('Kanallar');
-    expect(sidebar().text()).toContain('Reja');
-    expect(document.title).toBe('Kanallar · Ocharo Marketing');
-  });
-
   it('counts saved drafts beside Posts and hides the count in the rail', async () => {
     await renderAt('/channels', { drafts: 3 });
 
-    expect(sidebar().get('a[href="/posts"]').text()).toBe('Posts3');
+    expect(sidebar().get('a[href="/posts"]').text()).toBe('Posts3 saved');
 
     await wrapper!.get('button[aria-label="Collapse sidebar"]').trigger('click');
     // The rail fades the count and makes it inert; it stays in the DOM.
-    expect(sidebar().get('a[href="/posts"] [inert]').text()).toBe('3');
+    expect(sidebar().get('a[href="/posts"] [inert]').text()).toBe('3 saved');
+  });
+
+  it('counts every saved draft, also the ones the workspace leaves out', async () => {
+    const totals = { products: 1, assets: 1, drafts: 900, schedules: 0, generationJobs: 0, publicationOperations: 0 };
+    await renderAt('/channels', { drafts: 3, workspace: { totals } });
+    expect(sidebar().get('a[href="/posts"]').text()).toBe('Posts900 saved');
+  });
+
+  it('counts the enquiries nobody answered beside Enquiries, and shows no badge for none', async () => {
+    await renderAt('/channels', { newInquiries: 4 });
+    expect(sidebar().get('a[href="/inquiries"]').text()).toBe('Enquiries4 unanswered');
+    wrapper!.unmount();
+    await renderAt('/channels', { newInquiries: 0 });
+    expect(sidebar().get('a[href="/inquiries"]').text()).toBe('Enquiries');
+  });
+
+  it('asks only for the unfinished jobs while one runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const running = {
+        id: 'job',
+        kind: 'image' as const,
+        provider: 'openai',
+        prompt: '',
+        productId: null,
+        message: null,
+      };
+      const job = { ...running, status: 'running' as const, createdAt: '2026-10-01T00:00:00Z', outputAssetIds: [] };
+      await renderAt('/channels', { workspace: { generationJobs: [job] } });
+      const reads = vi.mocked(marketingApi.getWorkspace).mock.calls.length;
+      const pending = vi
+        .spyOn(marketingApi, 'getPendingJobs')
+        .mockResolvedValue(ResultExtensions.ok([{ id: 'job', status: 'running' } as PendingJobModel]));
+      await vi.advanceTimersByTimeAsync(3300);
+      expect(pending).toHaveBeenCalledTimes(2);
+      expect(marketingApi.getWorkspace).toHaveBeenCalledTimes(reads);
+      pending.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the sidebar rail choice this browser stored, and stores a change under the same key', async () => {
@@ -262,29 +294,17 @@ describe('Ocharo frame in Marketing', () => {
     expect(menu.find('[data-account-menu-sign-out]').exists()).toBe(false);
     expect(menu.find('[data-account-menu-identity]').exists()).toBe(false);
     expect(menu.find('[data-account-menu-appearance]').exists()).toBe(true);
-    expect(menu.findAll('[data-account-menu-languages] [role="menuitemradio"]').map((row) => row.text())).toEqual([
-      'O‘zbekcha',
-      'Русский',
-      'English',
-    ]);
+    expect(menu.find('[data-account-menu-languages]').exists()).toBe(false);
   });
 
-  it('switches the interface language and the colour mode from the account menu', async () => {
+  it('switches the colour mode from the account menu', async () => {
     await renderAt('/channels');
 
     await wrapper!.get('header button[aria-label="Account menu"]').trigger('click');
     await flushPromises();
-    popup('[role="menuitemradio"][lang="ru"]').element.click();
-    await flushPromises();
-
-    expect(useUiLocale().uiLocale.value).toBe('ru');
-    expect(sidebar().get('[aria-current="page"]').text()).toBe('Каналы');
-
-    await wrapper!.get('header button[aria-haspopup="menu"]').trigger('click');
-    await flushPromises();
     const dark = popup('[data-account-menu-appearance]')
       .findAll('[role="menuitemradio"]')
-      .find((row) => row.text() === 'Тёмная')!;
+      .find((row) => row.text() === 'Dark')!;
     await dark.trigger('click');
     await flushPromises();
     expect(document.documentElement.classList.contains('dark')).toBe(true);
@@ -299,7 +319,7 @@ describe('Ocharo frame in Marketing', () => {
     await sidebar().get('a[href="/calendar"]').trigger('click');
     await flushPromises();
 
-    const guard = popup('[role="dialog"]');
+    const guard = popup('[role="alertdialog"]');
     expect(guard.text()).toContain('Unsaved changes');
     expect(router.currentRoute.value.path).toBe('/posts/new');
     guard
@@ -314,10 +334,38 @@ describe('Ocharo frame in Marketing', () => {
 
     await sidebar().get('a[href="/calendar"]').trigger('click');
     await flushPromises();
-    popup('[role="dialog"]')
+    popup('[role="alertdialog"]')
       .findAll('button')
       .find((button) => button.text() === 'Leave without saving')!
       .element.click();
     await arrive(router, '/calendar');
+  });
+
+  it('reports a refused save again when the operator repeats it', async () => {
+    await renderAt('/posts/new');
+    const notify = vi.spyOn(feedbackBus, 'notify');
+    await wrapper!.get('main input[aria-label="Post title"]').setValue('');
+    const save = wrapper!.findAll('main button').find((button) => button.text() === 'Save')!;
+
+    await save.trigger('click');
+    await flushPromises();
+    await save.trigger('click');
+    await flushPromises();
+
+    const told = notify.mock.calls.filter(([notice]) => notice.description === 'Choose a product and enter a title.');
+    expect(told).toHaveLength(2);
+    expect(told[1]).toEqual(told[0]);
+  });
+
+  it('keeps the app’s name and drops the app menu when the host of a production build names no app', async () => {
+    vi.stubEnv('DEV', false);
+    try {
+      await renderAt('/channels', { runtimeConfig: {} });
+      expect(wrapper!.find('header button[aria-label^="Ocharo apps"]').exists()).toBe(false);
+      expect(wrapper!.get('[data-app-frame-brand]').text()).toContain('Marketing');
+      expect(document.body.innerHTML).not.toContain('https://localhost:82');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

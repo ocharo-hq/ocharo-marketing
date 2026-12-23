@@ -1,29 +1,40 @@
 <script setup lang="ts">
-import { useErrorToast } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
 import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
 import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import { SkeletonState } from '@wod-sdk-beta/fe/presentation/feedback';
-import StatusIndicator from '../common/StatusIndicator.vue';
+import { notifyError } from '@ocharomarketing/connect/Feedback';
+import RightsButton from '@ocharomarketing/connect/RightsButton.vue';
+import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
+
 import { useMarketingWorkspace } from '../../application/common';
 import { MarketingExtensions, type MetricCacheModel, type ScheduleModel } from '../../domain/marketing';
-const { t: ui, formatNumber, formatDate } = useUiLocale();
+import StatusIndicator from '../common/StatusIndicator.vue';
+import { metricLabel } from './MetricLabels';
 
-/** Reads saved observations on mount; a provider read requires the refresh button. */
+/** Defines props for the results of one published plan. */
+interface ObservedMetricsPanelProps {
+  readonly plan: ScheduleModel;
+  /** The plan's saved metrics from the page's one read; without them the panel reads its own. */
+  readonly saved?: MetricCacheModel;
+}
+
+/** @internal The outcome of a channel read that brought every metric. */
+const CompleteRead = 'succeeded';
+
+/** Renders one plan's saved metrics; the channel is read only when its button is pressed. */
 defineOptions({ name: 'ObservedMetricsPanel' });
-const props = defineProps<{ plan: ScheduleModel }>();
+const props = defineProps<ObservedMetricsPanelProps>();
+const { t: ui, formatNumber, formatDate } = useUiLocale();
 const desk = useMarketingWorkspace();
-const cache = ref<MetricCacheModel | null>(null);
+/** What the panel read by itself, with the plan's whole history. */
+const own = shallowRef<MetricCacheModel | null>(null);
 const loading = ref(false);
-const hasLoaded = ref(false);
 const refreshing = ref(false);
-const error = ref<string | null>(null);
-useErrorToast(error);
-let loadedPlan: string | null = null;
 let controller: AbortController | null = null;
 let requestVersion = 0;
+const cache = computed(() => own.value ?? props.saved ?? null);
 const operation = computed(() =>
   desk.workspace.value?.publicationOperations?.find((item) => item.scheduleId === props.plan.id),
 );
@@ -60,66 +71,50 @@ const latest = computed(() => {
     return true;
   });
 });
-/** Cached GET does not contact the social provider. */
-async function load(id: string) {
-  controller?.abort();
-  controller = new AbortController();
-  const version = ++requestVersion;
-  if (loadedPlan !== id) {
-    cache.value = null;
-    hasLoaded.value = false;
-    loadedPlan = id;
-  }
-  error.value = null;
-  loading.value = true;
-  const result = await desk.getMetrics(id, controller.signal);
-  if (version !== requestVersion) return;
-  if (result.ok) {
-    cache.value = result.value;
-    hasLoaded.value = true;
-  } else if (result.failure.code !== 'cancelled') error.value = desk.failureMessage(result.failure);
-  loading.value = false;
-}
-watch(() => props.plan.id, load, { immediate: true });
+// A new page read replaces what the panel read before it.
+watch(
+  () => props.saved,
+  () => (own.value = null),
+);
+watch(
+  () => props.plan.id,
+  () => {
+    own.value = null;
+    if (!props.saved) void load();
+  },
+);
+onMounted(() => {
+  if (!props.saved) void load();
+});
 onBeforeUnmount(() => {
   requestVersion++;
   controller?.abort();
 });
-/** A failed read keeps previous observations and reports the new attempt separately. */
+
+/** Reads the plan's saved metrics; the social provider is not contacted. */
+async function load() {
+  controller?.abort();
+  controller = new AbortController();
+  const version = ++requestVersion;
+  loading.value = true;
+  const result = await desk.getMetrics(props.plan.id, controller.signal);
+  if (version !== requestVersion) return;
+  if (result.ok) own.value = result.value;
+  else notifyError(desk.failureMessage(result.failure));
+  loading.value = false;
+}
+
+/** Reads the channel itself; a failed read keeps the earlier observations and is reported beside them. */
 async function refresh() {
   if (!canRefresh.value || refreshing.value) return;
-  const id = props.plan.id;
-  const version = requestVersion;
+  const { id } = props.plan;
   refreshing.value = true;
-  error.value = null;
   try {
     const result = await desk.refreshMetrics(id);
-    if (version !== requestVersion || id !== props.plan.id) return;
-    if (result.ok) await load(id);
-    else error.value = desk.failureMessage(result.failure);
+    if (result.ok && id === props.plan.id) own.value = result.value;
   } finally {
     refreshing.value = false;
   }
-}
-/** Provider metric names remain explicit while common names are readable. */
-function name(value: string) {
-  return (
-    (
-      {
-        views: 'Ko‘rishlar',
-        impressions: 'Ko‘rishlar',
-        likes: 'Yoqtirishlar',
-        like_count: 'Yoqtirishlar',
-        replies: 'Javoblar',
-        reply_count: 'Javoblar',
-        reposts: 'Ulashishlar',
-        retweet_count: 'Ulashishlar',
-        quote_count: 'Iqtiboslar',
-        bookmark_count: 'Saqlashlar',
-        impression_count: 'Ko‘rishlar',
-      } as Record<string, string>
-    )[value] ?? value
-  );
 }
 </script>
 <template>
@@ -143,18 +138,21 @@ function name(value: string) {
       <Button
         variant="outline"
         size="sm"
+        class="min-h-11"
         :is-disabled="loading || refreshing"
         :is-loading="loading"
-        @click="load(plan.id)"
+        @click="load"
         >{{ ui('Refresh') }}</Button
       >
-      <Button
+      <RightsButton
+        needs="edit"
         variant="outline"
         size="sm"
+        class="min-h-11"
         :is-disabled="!canRefresh || refreshing || desk.busy.value !== null"
         :is-loading="refreshing"
         @click="refresh"
-        ><Icon :icon="RefreshCw" :size="14" class="mr-2" />{{ ui('Refresh from channel') }}</Button
+        ><Icon :icon="RefreshCw" :size="14" class="mr-2" />{{ ui('Refresh from channel') }}</RightsButton
       ><span class="text-[11px] leading-5 text-muted-foreground">{{
         plan.channel === 'x'
           ? ui('Reading X data may use credits. Data is read only when the button is pressed.')
@@ -168,7 +166,7 @@ function name(value: string) {
         )
       }}
     </p>
-    <div v-if="loading && !hasLoaded" aria-busy="true" class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-if="loading && !cache" aria-busy="true" class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <div v-for="card in 3" :key="card" class="h-40 animate-pulse rounded-xl bg-muted" aria-hidden="true" />
     </div>
     <div v-if="cache?.lastAttempt" class="mt-4 rounded-lg bg-muted p-3 text-xs leading-6">
@@ -177,11 +175,13 @@ function name(value: string) {
         {{ formatDate(cache.lastAttempt.attemptedAt, { hour: '2-digit', minute: '2-digit' }) }} ·
         {{ ui(MarketingExtensions.statusLabel(cache.lastAttempt.status)) }}
       </p>
-      <p class="text-muted-foreground">{{ ui('Needs attention') }}</p>
+      <p v-if="cache.lastAttempt.status !== CompleteRead" class="text-muted-foreground">
+        {{ ui('Needs attention') }}
+      </p>
     </div>
     <div v-if="latest.length" :aria-busy="loading" class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <div v-for="item in latest" :key="item.id" class="rounded-xl border border-border p-4">
-        <p class="text-xs font-semibold">{{ ui(name(item.name)) }}</p>
+        <p class="text-xs font-semibold">{{ ui(metricLabel(item.name)) }}</p>
         <SkeletonState v-if="loading" class="mt-3 h-9 w-20" />
         <p v-else class="mt-3 font-editorial text-3xl">
           {{ item.value === null ? '—' : formatNumber(item.value) }}
@@ -197,23 +197,29 @@ function name(value: string) {
         <p v-if="item.reason" class="mt-2 text-xs leading-6 text-muted-foreground">{{ ui(item.reason) }}</p>
       </div>
     </div>
-    <p v-else-if="hasLoaded" class="query-label">
+    <p v-else-if="cache" class="query-label">
       {{ ui('No saved observations. This does not mean zero results.') }}
     </p>
-    <p v-if="!loading && !hasLoaded" class="query-label" role="status">
+    <p v-if="!loading && !cache" class="query-label" role="status">
       {{ ui('Content unavailable. Try refreshing.') }}
     </p>
-    <details v-if="history.length" class="mt-5 text-xs">
-      <summary class="cursor-pointer font-semibold text-primary">
+    <details v-if="history.length" class="mt-2 text-xs">
+      <summary class="cursor-pointer py-3.5 font-semibold text-primary">
         {{ cache?.history ? ui('Observation history') : ui('Saved observations') }} · {{ history.length }}
       </summary>
-      <p v-if="cache?.historyTruncated" class="mt-3 text-[11px] leading-6 text-muted-foreground">
-        {{ ui('Showing the latest 250 observations; earlier history is preserved.') }}
-      </p>
+      <div v-if="cache?.historyTruncated" class="mt-3 flex flex-wrap items-center gap-3">
+        <p class="text-[11px] leading-6 text-muted-foreground">
+          {{ ui('Showing the latest {count} observations; earlier history is preserved.', { count: history.length }) }}
+        </p>
+        <Button v-if="!own" variant="outline" size="sm" class="min-h-11" :is-loading="loading" @click="load">{{
+          ui('Read more history')
+        }}</Button>
+      </div>
       <div class="mt-3 space-y-3">
         <div v-for="item in history" :key="item.id" class="rounded-lg bg-muted/40 p-3">
           <p>
-            {{ ui(name(item.name)) }}: {{ item.value === null ? ui('No data') : item.value }} · {{ ui(item.scope) }} ·
+            {{ ui(metricLabel(item.name)) }}: {{ item.value === null ? ui('No data') : formatNumber(item.value) }} ·
+            {{ ui(item.scope) }} ·
             {{ ui(item.aggregation) }}
           </p>
           <p class="mt-1 break-all text-[11px] leading-6 text-muted-foreground">

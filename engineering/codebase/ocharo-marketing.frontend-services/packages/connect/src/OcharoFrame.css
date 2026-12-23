@@ -2,6 +2,15 @@
    themes.css; every colour comes from the theme. The frame glass is the `ocharo` theme's own: the SDK `glass`
    variants and the `surface-glass*` materials read its strength, so nothing here copies it. */
 
+@source '.';
+
+/* The type and the paper depth of the Ocharo desks; Georgia is the authored story face (`font-editorial`). */
+@theme {
+  --font-sans: 'Avenir Next', 'Segoe UI', sans-serif;
+  --font-editorial: Georgia, 'Times New Roman', serif;
+  --shadow-paper: 0 12px 35px rgb(24 32 60 / 4%);
+}
+
 @layer base {
   /* The frame's main region scrolls; the document never does, so the canvas only needs the page colour for
      overscroll and the first paint. */
@@ -19,6 +28,12 @@
     margin: 0;
     min-width: 320px;
   }
+  /* A phone's notice is as wide as the page: it starts below the page's head, where Save stands. */
+  @media (width < 48rem) {
+    :root {
+      --toast-top-offset: 9rem;
+    }
+  }
   button,
   a,
   input,
@@ -34,5 +49,17 @@
   }
   .oc-app-icon {
     @apply grid size-9 shrink-0 place-items-center rounded-[10px] border border-primary/10 bg-primary-soft/70 text-primary-soft-foreground;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
+  }
+  .animate-pulse {
+    animation: none;
   }
 }

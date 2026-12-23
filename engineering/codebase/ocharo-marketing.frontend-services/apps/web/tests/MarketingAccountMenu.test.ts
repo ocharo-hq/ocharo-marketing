@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { integrationAccess, integrationSession, subscribeIntegrationExpired } from '@ocharomarketing/connect';
 import { feedbackBus } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { EndSessionUrl, mountMarketing, navigations, SignedIn, type MarketingAppOptions } from './helpers/MarketingApp';
 
 let wrapper: VueWrapper | undefined;
@@ -32,7 +31,6 @@ function identityLines(menu: DOMWrapper<HTMLElement>) {
 
 beforeEach(() => {
   localStorage.clear();
-  useUiLocale().setUiLocale('en');
 });
 afterEach(() => {
   wrapper?.unmount();

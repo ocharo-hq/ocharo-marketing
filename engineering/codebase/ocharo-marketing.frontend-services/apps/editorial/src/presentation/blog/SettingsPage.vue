@@ -1,58 +1,101 @@
 <script setup lang="ts">
-import MarketingSelect from '@ocharomarketing/connect/MarketingSelect.vue';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
-import { onMounted, ref } from 'vue';
-import { Download, ExternalLink, Plus, Trash2, Upload } from 'lucide-vue-next';
+import { computed, onMounted, ref, useTemplateRef } from 'vue';
+import { Download, ExternalLink, Plus, Trash2 } from 'lucide-vue-next';
+
 import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
-import { useArticleList, useBlogStore, useSiteAdmin } from '../../application/blog';
-import { useRefresh } from '@wod-sdk-beta/fe/query';
 import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { useRefresh } from '@wod-sdk-beta/fe/query';
+import ConfirmModal from '@ocharomarketing/connect/ConfirmModal.vue';
+import MarketingSelect from '@ocharomarketing/connect/MarketingSelect.vue';
+import SaveConflictAlert from '@ocharomarketing/connect/SaveConflictAlert.vue';
+import UnsavedChangesGuard from '@ocharomarketing/connect/UnsavedChangesGuard.vue';
+import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
+
+import { useSiteAdmin, useSiteExport } from '../../application/blog';
 import EditorSkeleton from './components/EditorSkeleton.vue';
-const { t: ui } = useUiLocale();
+import ReadFailureNote from './components/ReadFailureNote.vue';
+import SettingsImageField from './components/SettingsImageField.vue';
 
 /** Site identity, launch switch (noindex), footer links, home imagery and static export. */
 defineOptions({ name: 'SettingsPage' });
-const store = useBlogStore();
+const { t: ui } = useUiLocale();
 const admin = useSiteAdmin();
-const stories = useArticleList();
+const { isExporting, exportFailure, exportSite } = useSiteExport();
+const { settings, brand, conflict, overlaps, doubles, approvalRefusal, busy, loading, dirty, refusals } = admin;
+const question = useTemplateRef<InstanceType<typeof ConfirmModal>>('question');
 const { refresh, refreshing } = useRefresh(() => admin.load());
-const uploadInput = ref<HTMLInputElement | null>(null);
-async function onUpload(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0];
-  if (file) await admin.upload(file);
-  if (uploadInput.value) uploadInput.value.value = '';
-}
-onMounted(async () => {
-  await admin.load();
-  stories.filter.status = 'published';
-  await stories.load();
+/** How many images are on their way to the library. */
+const uploads = ref(0);
+const isHeld = computed(() => busy.value || loading.value || refreshing.value);
+/** Whether the fields only show what is stored: a save of the settings needs approval access. */
+const isLocked = computed(() => isHeld.value || approvalRefusal.value !== null);
+/** The stories the home page can feature, with the chosen one when it shows another instead. */
+const featuredOptions = computed(() => {
+  const chosen = settings.value?.featuredSlug;
+  const isHidden = chosen && !admin.stories.value.some((story) => story.slug === chosen);
+  return [
+    { value: '', label: ui('Latest') },
+    ...admin.stories.value.map((story) => ({ value: story.slug, label: story.title })),
+    ...(isHidden ? [{ value: chosen, label: ui('{title} (not shown on the site)', { title: chosen }) }] : []),
+  ];
 });
+/** Why Save does nothing now; `null` when it saves. */
+const saveRefusal = computed(() => {
+  if (approvalRefusal.value) return approvalRefusal.value;
+  if (conflict.value) return 'Choose which version to keep.';
+  if (uploads.value) return 'Wait for the upload to finish.';
+  return refusals.value[0] ?? (dirty.value ? null : 'All changes saved');
+});
+onMounted(() => admin.load());
+
+async function save(write = admin.save) {
+  const isSure =
+    !admin.isLaunching.value ||
+    (await question.value?.confirm({
+      title: 'Let search engines index the site?',
+      description: 'Saving turns noindex off: robots.txt and every page allow indexing at once.',
+      action: 'Save and allow indexing',
+    }));
+  if (isSure) await write();
+}
+async function takeTheirs() {
+  const isSure =
+    !dirty.value ||
+    (await question.value?.confirm({
+      title: 'Drop your edits of the site settings?',
+      description: 'What you typed is lost.',
+      action: 'Take theirs',
+    }));
+  if (isSure) admin.takeTheirs();
+}
 </script>
 
 <template>
+  <UnsavedChangesGuard :is-dirty="dirty || busy || uploads > 0" />
+  <ConfirmModal ref="question" />
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <h1 class="font-editorial text-4xl tracking-tight">{{ ui('Site') }}</h1>
-    <div class="flex gap-2">
-      <Button
-        variant="outline"
-        :is-disabled="admin.busy.value || admin.loading.value || refreshing || admin.dirty.value"
-        :is-loading="refreshing"
-        @click="refresh()"
-        >{{ ui('Refresh') }}</Button
+    <div class="flex flex-wrap gap-2">
+      <Button variant="outline" :is-disabled="isHeld || dirty" :is-loading="refreshing" @click="refresh()">{{
+        ui('Refresh')
+      }}</Button
       ><a href="/" target="_blank" rel="noopener" class="btn-outline"
         ><Icon :icon="ExternalLink" :size="15" />{{ ui('Open site') }}</a
-      ><a :href="store.links.export" class="btn-outline" download
-        ><Icon :icon="Download" :size="15" />{{ ui('Static site (ZIP)') }}</a
-      >
+      ><Button variant="outline" tone="neutral" :is-loading="isExporting" @click="exportSite()">
+        <template #leading><Icon :icon="Download" :size="15" /></template>
+        {{ ui('Static site (ZIP)') }}
+      </Button>
     </div>
   </div>
-  <EditorSkeleton v-if="admin.loading.value && !admin.settings.value" kind="settings" />
-  <section v-if="admin.settings.value" :aria-busy="admin.loading.value || refreshing" class="space-y-6">
-    <fieldset :disabled="admin.busy.value || admin.loading.value || refreshing" class="space-y-6 min-w-0 border-0 p-0">
+  <ReadFailureNote v-if="exportFailure" class="mb-6 justify-end" :message="exportFailure" @retry="exportSite()" />
+  <p v-if="approvalRefusal" class="mb-6 text-sm text-warning">{{ ui(approvalRefusal) }}</p>
+  <EditorSkeleton v-if="loading && !settings" kind="settings" />
+  <section v-if="settings" :aria-busy="loading || refreshing" class="space-y-6">
+    <fieldset :disabled="isLocked" class="space-y-6 min-w-0 border-0 p-0">
       <section class="panel" aria-labelledby="launch">
-        <h2 id="launch" class="font-editorial text-2xl">{{ ui('Run') }}</h2>
+        <h2 id="launch" class="font-editorial text-2xl">{{ ui('Launch') }}</h2>
         <label class="mt-4 flex items-start gap-3 text-sm">
-          <input v-model="admin.settings.value.noIndex" type="checkbox" class="mt-1" />
+          <input v-model="settings.noIndex" type="checkbox" class="mt-1" />
           <span
             ><strong>{{ ui('Hide from search engines (noindex)') }}</strong
             ><br /><span class="text-muted-foreground">{{
@@ -63,25 +106,26 @@ onMounted(async () => {
         <div class="mt-4 grid gap-4 md:grid-cols-2">
           <div>
             <label class="label" for="base">{{ ui('Base URL (for RSS and sitemap)') }}</label
-            ><input
-              id="base"
-              v-model="admin.settings.value.baseUrl"
-              class="field"
-              placeholder="https://blog.ocharo.uz"
-            />
+            ><input id="base" v-model="settings.baseUrl" class="field" placeholder="https://blog.ocharo.uz" />
           </div>
           <div>
             <label class="label" for="featured">{{ ui('Featured homepage story') }}</label>
             <MarketingSelect
               id="featured"
-              :model-value="admin.settings.value.featuredSlug ?? ''"
+              :model-value="settings.featuredSlug ?? ''"
               :label="ui('Featured homepage story')"
-              :options="[
-                { value: '' as const, label: ui('Latest') },
-                ...stories.articles.value.map((s) => ({ value: s.slug, label: s.title })),
-              ]"
-              :disabled="admin.busy.value || admin.loading.value || refreshing"
-              @update:model-value="admin.settings.value.featuredSlug = $event || null"
+              :options="featuredOptions"
+              :disabled="isLocked"
+              @update:model-value="settings.featuredSlug = $event || null"
+            />
+            <p class="mt-1 text-xs text-muted-foreground">
+              {{ ui('Published English Blog stories. Other languages feature their latest story.') }}
+            </p>
+            <ReadFailureNote
+              v-if="admin.failed.stories"
+              class="mt-1"
+              message="The stories could not load."
+              @retry="admin.loadStories()"
             />
           </div>
         </div>
@@ -92,118 +136,126 @@ onMounted(async () => {
         <div class="mt-4 grid gap-4 md:grid-cols-2">
           <div>
             <label class="label" for="t">{{ ui('Site name') }}</label
-            ><input id="t" v-model="admin.settings.value.title" class="field" />
+            ><input id="t" v-model="settings.title" class="field" />
           </div>
           <div>
             <label class="label" for="e">{{ ui('Top line') }}</label
-            ><input id="e" v-model="admin.settings.value.eyebrow" class="field" />
+            ><input id="e" v-model="settings.eyebrow" class="field" />
           </div>
           <div class="md:col-span-2">
             <label class="label" for="m">{{ ui('Homepage description') }}</label
-            ><input id="m" v-model="admin.settings.value.mastheadDescription" class="field" />
+            ><input id="m" v-model="settings.mastheadDescription" class="field" />
           </div>
           <div>
             <label class="label" for="ht">{{ ui('Homepage title') }}</label
-            ><input id="ht" v-model="admin.settings.value.homeTitle" class="field" />
+            ><input id="ht" v-model="settings.homeTitle" class="field" />
           </div>
           <div>
             <label class="label" for="hd">{{ ui('Meta description') }}</label
-            ><input id="hd" v-model="admin.settings.value.homeDescription" class="field" />
+            ><input id="hd" v-model="settings.homeDescription" class="field" />
           </div>
           <div>
             <label class="label" for="ft">{{ ui('Bottom line') }}</label
-            ><input id="ft" v-model="admin.settings.value.footerTagline" class="field" />
+            ><input id="ft" v-model="settings.footerTagline" class="field" />
           </div>
           <div>
             <label class="label" for="en">{{ ui('Publication note') }}</label
-            ><input id="en" v-model="admin.settings.value.editionNote" class="field" />
+            ><input id="en" v-model="settings.editionNote" class="field" />
           </div>
         </div>
         <h3 class="mt-6 text-sm font-semibold">{{ ui('Footer links') }}</h3>
-        <p v-if="admin.brand.value?.connected" class="mt-1 text-xs text-muted-foreground" role="note">
-          {{ ui('Brand hub connected (revision') }} {{ admin.brand.value.release
+        <p v-if="brand?.connected" class="mt-1 text-xs text-muted-foreground" role="note">
+          {{ ui('Brand hub connected (revision') }} {{ brand.release
           }}{{
             ui('): the site uses its logo and links. These values are used only when the Brand hub is unavailable.')
           }}
         </p>
         <ul class="mt-2 space-y-2">
-          <li
-            v-for="(link, index) in admin.settings.value.links"
-            :key="index"
-            class="grid gap-2 sm:grid-cols-[200px_1fr_auto]"
-          >
+          <li v-for="(link, index) in settings.links" :key="index" class="grid gap-2 sm:grid-cols-[200px_1fr_auto]">
             <input v-model="link.label" class="field" :aria-label="ui('Link label')" />
             <input v-model="link.url" class="field font-mono text-xs" :aria-label="ui('Link URL')" />
-            <button
-              class="btn-ghost text-destructive"
+            <Button
+              size="sm"
+              variant="ghost"
+              tone="danger"
+              shape="square"
+              class="pointer-coarse:size-11"
               :aria-label="ui('Delete')"
-              @click="admin.settings.value.links.splice(index, 1)"
-            >
-              <Icon :icon="Trash2" :size="14" />
-            </button>
+              @click="settings.links.splice(index, 1)"
+              ><Icon :icon="Trash2" :size="14"
+            /></Button>
           </li>
         </ul>
-        <button class="btn-outline mt-2" @click="admin.settings.value.links.push({ label: '', url: 'https://' })">
+        <button type="button" class="btn-outline mt-2" @click="settings.links.push({ label: '', url: 'https://' })">
           <Icon :icon="Plus" :size="14" />{{ ui('Link') }}
         </button>
       </section>
 
       <section class="panel" aria-labelledby="images">
-        <div class="flex items-center justify-between">
-          <h2 id="images" class="font-editorial text-2xl">{{ ui('Images') }}</h2>
-          <button class="btn-outline" @click="uploadInput?.click()">
-            <Icon :icon="Upload" :size="14" />{{ ui('Download') }}
-          </button>
-          <input
-            ref="uploadInput"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            class="hidden"
-            @change="onUpload"
+        <h2 id="images" class="font-editorial text-2xl">{{ ui('Images') }}</h2>
+        <ReadFailureNote
+          v-if="admin.failed.media"
+          class="mt-2"
+          message="The image library could not load."
+          @retry="admin.loadMedia()"
+        />
+        <div class="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <SettingsImageField
+            id="logo"
+            v-model="settings.logoSha256"
+            label="Logo"
+            :media="admin.media.value"
+            :is-disabled="isLocked"
+            :upload="admin.upload"
+            @busy="uploads += $event ? 1 : -1"
           />
-        </div>
-        <div class="mt-4 grid gap-4 md:grid-cols-3">
-          <div
-            v-for="slot in [
-              { key: 'logoSha256', label: 'Logotip' },
-              { key: 'heroSha256', label: 'Bosh rasm' },
-              { key: 'bandSha256', label: 'Keng lenta' },
-            ] as const"
-            :key="slot.key"
-          >
-            <label class="label" :for="slot.key">{{ ui(slot.label) }}</label>
-            <MarketingSelect
-              :id="slot.key"
-              :model-value="admin.settings.value[slot.key] ?? ''"
-              :label="ui(slot.label)"
-              :options="[
-                { value: '' as const, label: '—' },
-                ...admin.media.value.map((m) => ({ value: m.sha256, label: m.fileName })),
-              ]"
-              :disabled="admin.busy.value || admin.loading.value || refreshing"
-              @update:model-value="admin.settings.value[slot.key] = $event || null"
-            />
-            <img
-              v-if="admin.settings.value[slot.key]"
-              :src="store.links.media(admin.settings.value[slot.key]!)"
-              alt=""
-              class="mt-2 max-h-32 rounded-lg border border-border object-contain"
-            />
-          </div>
+          <SettingsImageField
+            id="hero"
+            v-model="settings.heroSha256"
+            v-model:alt="settings.heroAlt"
+            label="Hero image"
+            :media="admin.media.value"
+            :is-disabled="isLocked"
+            :upload="admin.upload"
+            @busy="uploads += $event ? 1 : -1"
+          />
+          <SettingsImageField
+            id="band"
+            v-model="settings.bandSha256"
+            v-model:alt="settings.bandAlt"
+            label="Wide band"
+            :media="admin.media.value"
+            :is-disabled="isLocked"
+            :upload="admin.upload"
+            @busy="uploads += $event ? 1 : -1"
+          />
         </div>
       </section>
     </fieldset>
-    <div class="flex justify-end">
-      <button
-        class="btn-primary"
-        :disabled="admin.busy.value || admin.loading.value || refreshing"
-        @click="admin.save()"
+    <SaveConflictAlert
+      v-if="conflict"
+      title="Someone else saved the site settings after you opened them."
+      :overlaps="overlaps"
+      :doubles="doubles"
+      :keep-refusal="approvalRefusal"
+      :is-busy="busy"
+      @keep="save(admin.keepMine)"
+      @take="takeTheirs"
+    />
+    <div class="flex flex-wrap items-center justify-end gap-3">
+      <ul v-if="refusals.length" class="mr-auto text-sm text-warning">
+        <li v-for="refusal in refusals" :key="refusal">{{ ui(refusal) }}</li>
+      </ul>
+      <Button
+        :is-loading="busy"
+        :is-unavailable="saveRefusal !== null"
+        :unavailable-label="ui(saveRefusal)"
+        @click="save()"
+        >{{ ui('Save') }}</Button
       >
-        {{ ui('Save') }}
-      </button>
     </div>
   </section>
-  <p v-else-if="!admin.loading.value" class="query-label" role="status">
+  <p v-else-if="!loading" class="query-label" role="status">
     {{ ui('Content unavailable. Try refreshing.') }}
   </p>
 </template>

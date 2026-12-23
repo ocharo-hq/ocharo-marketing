@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import RightsButton from '@ocharomarketing/connect/RightsButton.vue';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import SelectPickerTrigger from './PickerTrigger.vue';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { Sparkles } from 'lucide-vue-next';
 
 import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
-import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { Button, LoadMoreButton } from '@wod-sdk-beta/fe/presentation/actions';
 import {
   SelectPicker,
   SelectPickerContent,
@@ -15,7 +16,9 @@ import {
   TextInput,
 } from '@wod-sdk-beta/fe/presentation/forms';
 
-import { useMarketingWorkspace } from '../../application/common';
+import { useMarketingWorkspace, usePageEdits } from '../../application/common';
+import { AssetPictureExtensions, useShownItems } from '../../application/products';
+import type { GenerationJobModel } from '../../domain/marketing';
 import StatusIndicator from './StatusIndicator.vue';
 const { t: ui, formatDate } = useUiLocale();
 
@@ -26,8 +29,11 @@ const workspace = desk.workspace;
 const provider = ref('openai');
 const productId = ref(workspace.value?.products[0]?.id ?? '');
 const prompt = ref('');
+const sentPrompt = ref('');
 const model = ref('');
 const referenceAssetIds = ref<string[]>([]);
+const promptField = useTemplateRef<InstanceType<typeof TextAreaInput>>('promptField');
+const historyList = useTemplateRef<HTMLElement>('historyList');
 /** The selected source product determines available reference imagery. */
 const product = computed(() => workspace.value?.products.find((item) => item.id === productId.value));
 /** References are existing assets, never inferred external photographs. */
@@ -42,6 +48,19 @@ const history = computed(() =>
     .filter((item) => item.kind !== 'card')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
 );
+/** Whether a prompt was typed and not yet sent. */
+const promptDirty = computed(() => prompt.value.trim() !== '' && prompt.value !== sentPrompt.value);
+const page = usePageEdits(() => promptDirty.value);
+const { loader: historyLoader, shown: shownHistory } = useShownItems<GenerationJobModel>({
+  items: () => history.value,
+  key: (job) => job.id,
+  list: historyList,
+});
+
+/** Resolves the addresses of a job's outputs the library holds. */
+function outputs(job: GenerationJobModel): string[] {
+  return job.outputAssetIds.flatMap((id) => workspace.value?.assets.find((asset) => asset.id === id)?.url ?? []);
+}
 
 /** Toggles an explicit existing reference for the provider request. */
 function toggleReference(id: string) {
@@ -58,18 +77,36 @@ function useFront() {
 /** Submits a configured provider request without fabricating unavailable results. */
 async function generate() {
   if (!prompt.value.trim()) {
-    desk.error.value = 'Tasvir uchun topshiriq yozing.';
+    desk.error.value = 'Write an image prompt.';
     return;
   }
+  const submitted = prompt.value;
   const validReferences = referenceAssetIds.value.filter((id) => references.value.some((asset) => asset.id === id));
   const result = await desk.generate({
     provider: provider.value,
-    prompt: prompt.value,
+    prompt: submitted,
     productId: productId.value || undefined,
     referenceAssetIds: validReferences,
     model: model.value.trim() || undefined,
   });
-  if (result.ok) desk.notice.value = 'Tasvir so‘rovi navbatga qo‘shildi.';
+  if (result.ok) {
+    sentPrompt.value = submitted;
+    desk.notice.value = 'Image request queued.';
+  }
+}
+
+/** Puts a failed request back in the form with its source images and model; nothing is sent here. */
+async function retry(job: GenerationJobModel) {
+  if (promptDirty.value && prompt.value !== job.prompt && !(await page.confirmDiscard())) return;
+  provider.value = job.provider;
+  productId.value = job.productId ?? '';
+  prompt.value = job.prompt;
+  sentPrompt.value = job.prompt;
+  referenceAssetIds.value = [...(job.referenceAssetIds ?? [])];
+  model.value = job.model ?? '';
+  desk.notice.value = 'Request restored. Check the source images, then generate.';
+  await nextTick();
+  promptField.value?.el?.focus();
 }
 </script>
 
@@ -129,12 +166,15 @@ async function generate() {
       <div>
         <div class="mb-3 flex items-center justify-between">
           <label class="text-xs font-semibold">{{ ui('Source image') }}</label
-          ><button class="text-xs font-semibold text-primary" @click="useFront">{{ ui('Choose front view') }}</button>
+          ><button type="button" class="min-h-11 text-xs font-semibold text-primary" @click="useFront">
+            {{ ui('Choose front view') }}
+          </button>
         </div>
         <div class="grid grid-cols-3 gap-3">
           <button
             v-for="asset in references"
             :key="asset.id"
+            type="button"
             :class="[
               'relative flex aspect-square items-center justify-center rounded-xl border bg-muted p-3',
               referenceAssetIds.includes(asset.id) ? 'border-primary ring-1 ring-primary' : 'border-border',
@@ -142,7 +182,13 @@ async function generate() {
             :aria-pressed="referenceAssetIds.includes(asset.id)"
             @click="toggleReference(asset.id)"
           >
-            <img :src="asset.url" :alt="asset.fileName" class="h-full w-full object-contain" /><span
+            <img
+              :src="AssetPictureExtensions.thumbnail(asset.url)"
+              :alt="asset.fileName"
+              loading="lazy"
+              class="h-full w-full object-contain"
+              @error="AssetPictureExtensions.showOriginal($event, asset.url)"
+            /><span
               v-if="referenceAssetIds.includes(asset.id)"
               class="absolute right-2 top-2 size-3 rounded-full bg-primary"
             />
@@ -155,6 +201,7 @@ async function generate() {
       <label class="block text-xs font-semibold"
         >{{ ui('Prompt')
         }}<TextAreaInput
+          ref="promptField"
           v-model="prompt"
           class="mt-2"
           :rows="5"
@@ -162,19 +209,19 @@ async function generate() {
           :placeholder="ui('For example: show the unchanged product against a quiet studio background…')"
       /></label>
       <details>
-        <summary class="cursor-pointer text-xs text-muted-foreground">{{ ui('Model setting') }}</summary>
+        <summary class="cursor-pointer py-3.5 text-xs text-muted-foreground">{{ ui('Model setting') }}</summary>
         <TextInput
           v-model="model"
-          class="mt-3"
           :aria-label="ui('Image generation model')"
           :placeholder="ui('Service model name · optional')"
         />
       </details>
-      <Button
+      <RightsButton
+        needs="edit"
         :is-loading="desk.busy.value === 'generate'"
         :is-disabled="!prompt.trim() || desk.busy.value !== null"
         @click="generate"
-        ><Icon :icon="Sparkles" :size="16" class="mr-2" />{{ ui('Generate image') }}</Button
+        ><Icon :icon="Sparkles" :size="16" class="mr-2" />{{ ui('Generate image') }}</RightsButton
       >
       <p class="text-xs leading-6 text-muted-foreground">
         {{
@@ -194,29 +241,42 @@ async function generate() {
           {{ ui('Configure the service and submit a prompt with a clear source.') }}
         </p>
       </div>
-      <article v-for="job in history" :key="job.id" class="rounded-2xl border border-border bg-card p-5">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold">{{ job.provider }}</span
-          ><StatusIndicator :status="job.status" />
-        </div>
-        <p class="mt-3 line-clamp-3 text-xs leading-6 text-muted-foreground">{{ job.prompt }}</p>
-        <p v-if="job.message" class="mt-2 text-xs text-warning">{{ ui('Needs attention') }}</p>
-        <div v-if="job.outputAssetIds.length" class="mt-4 grid grid-cols-2 gap-2">
-          <a
-            v-for="id in job.outputAssetIds"
-            :key="id"
-            :href="workspace?.assets.find((asset) => asset.id === id)?.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="rounded-xl bg-muted p-2"
-            ><img
-              :src="workspace?.assets.find((asset) => asset.id === id)?.url"
-              alt="Yaratilgan tasvir"
-              class="aspect-square w-full object-contain"
-          /></a>
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">{{ formatDate(job.createdAt) }}</p>
-      </article>
+      <div ref="historyList" class="space-y-4">
+        <article
+          v-for="(job, index) in shownHistory"
+          :key="job.id"
+          v-bind="historyLoader.itemAttrs(index)"
+          class="rounded-2xl border border-border bg-card p-5"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold">{{ job.provider }}</span
+            ><StatusIndicator :status="job.status" />
+          </div>
+          <p class="mt-3 line-clamp-3 text-xs leading-6 text-muted-foreground">{{ job.prompt }}</p>
+          <p v-if="job.message" class="mt-2 break-words text-xs leading-5 text-warning">{{ job.message }}</p>
+          <Button v-if="job.status === 'failed'" size="sm" variant="outline" class="mt-3" @click="retry(job)">{{
+            ui('Retry')
+          }}</Button>
+          <div v-if="outputs(job).length" class="mt-4 grid grid-cols-2 gap-2">
+            <a
+              v-for="url in outputs(job)"
+              :key="url"
+              :href="url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="rounded-xl bg-muted p-2"
+              ><img
+                :src="AssetPictureExtensions.thumbnail(url)"
+                :alt="ui('Generated image')"
+                loading="lazy"
+                class="aspect-square w-full object-contain"
+                @error="AssetPictureExtensions.showOriginal($event, url)"
+            /></a>
+          </div>
+          <p class="mt-3 text-xs text-muted-foreground">{{ formatDate(job.createdAt) }}</p>
+        </article>
+      </div>
+      <LoadMoreButton :loader="historyLoader" />
     </div>
   </section>
 </template>

@@ -6,6 +6,8 @@ export interface DeliveryIdentityModel {
   accountId: string;
   destinationId: string;
   displayName: string;
+  /** The destination's public name without an at sign; `null` for a private channel. */
+  username: string | null;
   capabilities: string[];
   verifiedAt: string;
 }

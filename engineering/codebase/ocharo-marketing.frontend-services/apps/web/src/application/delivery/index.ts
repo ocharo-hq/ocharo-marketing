@@ -1,1 +1,0 @@
-export { useSnapshotConfirmation } from './UseSnapshotConfirmation';

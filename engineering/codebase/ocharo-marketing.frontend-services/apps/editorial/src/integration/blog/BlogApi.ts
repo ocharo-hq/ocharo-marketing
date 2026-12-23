@@ -1,12 +1,10 @@
-import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
 import type { ImageEditRecipe } from '@wod-sdk-beta/fe/domain/imageEditing';
 import type { MediaEditingCapabilities, MediaEditPreview } from '../../domain/blog/MediaEditingModels';
-import { integrationFetch } from '@ocharomarketing/connect';
+import { integrationFetch, slowIntegrationFetch } from '@ocharomarketing/connect';
 import {
   ApiFailureFactory,
   createApiClient,
   rawEnvelope,
-  type ApiFailure,
   type ResponseEnvelope,
 } from '@wod-sdk-beta/fe/foundation/http';
 import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
@@ -16,6 +14,7 @@ import type {
   ArticleSummary,
   CatalogueProduct,
   MediaView,
+  ResearchImport,
   RevisionSummary,
   SettingsEnvelope,
   BrandStatus,
@@ -30,6 +29,7 @@ import {
   readMedia,
   readSettings,
   readSummaries,
+  readTopic,
 } from './BlogDecoders';
 
 const envelope: ResponseEnvelope = {
@@ -54,6 +54,13 @@ const absentOr = (value: unknown, test: (present: unknown) => boolean) =>
 const isObject = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isArray = (value: unknown) => Array.isArray(value);
 const isDetail = (value: unknown) => isObject(value) && isObject((value as { document?: unknown }).document);
+
+const isTopic = (value: unknown) =>
+  isObject(value) &&
+  typeof (value as TopicDocument).key === 'string' &&
+  Number.isSafeInteger((value as TopicDocument).revision);
+const isResearchImport = (value: unknown) =>
+  isObject(value) && isArray((value as ResearchImport).created) && isArray((value as ResearchImport).skipped);
 
 const positiveInteger = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
 const isMedia = (value: unknown): value is MediaView => {
@@ -87,14 +94,18 @@ const isEditingCapabilities = (value: unknown): value is MediaEditingCapabilitie
   );
 };
 
-/** Selects safe operator copy without displaying server diagnostics. */
-export function describeFailure(failure: ApiFailure): string {
-  return requestFailureMessage(failure);
+/** @internal Reads a refused answer of a request that does not go through the JSON client. */
+async function refusal(response: Response) {
+  const parsed: unknown = await response.json().catch(() => null);
+  const problem = isObject(parsed) ? (parsed as Record<string, unknown>) : null;
+  return ResultExtensions.fail(ApiFailureFactory.create('http', response, problem));
 }
 
 /** Same-origin blog endpoints; mutations are never retried automatically. */
-export function createBlogApi(fetchImplementation: typeof fetch = integrationFetch) {
+export function createBlogApi(fetchImplementation: typeof fetch = integrationFetch, slowFetch = fetchImplementation) {
   const client = createApiClient({ envelope, retry: false, fetch: fetchImplementation });
+  /** Sends the writes that wait for a file or an outside service. */
+  const slowClient = createApiClient({ envelope, retry: false, fetch: slowFetch });
   const root = '/api/blog';
   const lifecycle = (id: string, action: string, expectedRevision: number, publishAt?: string) =>
     client.post<ArticleDetail>(`${root}/articles/${id}/${action}`, {
@@ -141,16 +152,26 @@ export function createBlogApi(fetchImplementation: typeof fetch = integrationFet
       });
     },
     topics() {
-      return client.get<TopicDocument[]>(`${root}/topics`, { decode: shape(isArray) });
+      return client.get<TopicDocument[]>(`${root}/topics`, {
+        decode: shape(
+          (value) => Array.isArray(value) && value.every(isTopic),
+          (value) => (value as unknown[]).map(readTopic),
+        ),
+      });
     },
-    saveTopic(topic: TopicDocument) {
-      return client.put<TopicDocument>(`${root}/topics/${encodeURIComponent(topic.key)}`, {
-        body: topic,
-        decode: shape(isObject),
+    /** PUT /api/blog/topics/{key}: revision 0 creates the topic, a stale one answers 409. */
+    saveTopic({ key, revision, ...topic }: TopicDocument) {
+      return client.put<TopicDocument>(`${root}/topics/${encodeURIComponent(key)}`, {
+        body: { ...topic, expectedRevision: revision },
+        decode: shape(isTopic, readTopic),
       });
     },
     deleteTopic(key: string) {
       return client.delete(`${root}/topics/${encodeURIComponent(key)}`, { response: 'empty' });
+    },
+    /** POST /api/blog/research/import: creates the research pack's missing stories as drafts. */
+    importResearch() {
+      return slowClient.post<ResearchImport>(`${root}/research/import`, { body: {}, decode: shape(isResearchImport) });
     },
     settings() {
       return client.get<SettingsEnvelope>(`${root}/settings`, { decode: shape(isObject, readSettings) });
@@ -171,7 +192,7 @@ export function createBlogApi(fetchImplementation: typeof fetch = integrationFet
       });
     },
     applyMediaEdit(sha: string, recipe: ImageEditRecipe, signal: AbortSignal) {
-      return client.post<MediaView>(`${root}/media/${encodeURIComponent(sha)}/edits`, {
+      return slowClient.post<MediaView>(`${root}/media/${encodeURIComponent(sha)}/edits`, {
         signal,
         body: recipe,
         decode: shape(isMedia, readMedia),
@@ -179,19 +200,14 @@ export function createBlogApi(fetchImplementation: typeof fetch = integrationFet
     },
     async previewMediaEdit(sha: string, recipe: ImageEditRecipe, signal: AbortSignal) {
       try {
-        const response = await fetchImplementation(`${root}/media/${encodeURIComponent(sha)}/edits/preview`, {
+        const response = await slowFetch(`${root}/media/${encodeURIComponent(sha)}/edits/preview`, {
           method: 'POST',
           signal,
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(recipe),
         });
-        if (!response.ok) {
-          const parsed: unknown = await response.json().catch(() => null);
-          return ResultExtensions.fail(
-            ApiFailureFactory.create('http', response, isObject(parsed) ? (parsed as Record<string, unknown>) : null),
-          );
-        }
+        if (!response.ok) return await refusal(response);
         const type = response.headers.get('Content-Type')?.split(';')[0];
         const width = Number(response.headers.get('X-Image-Width')),
           height = Number(response.headers.get('X-Image-Height'));
@@ -220,17 +236,23 @@ export function createBlogApi(fetchImplementation: typeof fetch = integrationFet
     catalogue() {
       return client.get<CatalogueProduct[]>(`${root}/catalogue`, { decode: shape(isArray, readCatalogue) });
     },
+    /** GET /api/blog/export/site.zip: a static copy of the site; 429 while another one is built. */
+    async exportSite() {
+      try {
+        const response = await fetchImplementation(`${root}/export/site.zip`, { credentials: 'same-origin' });
+        return response.ok ? ResultExtensions.ok(await response.blob()) : await refusal(response);
+      } catch {
+        return ResultExtensions.fail(ApiFailureFactory.create('transport'));
+      }
+    },
     /** Multipart upload stays on fetch: the JSON client serializes bodies. */
     async upload(file: File) {
       const form = new FormData();
       form.append('file', file);
       try {
-        const response = await fetchImplementation(`${root}/media`, { method: 'POST', body: form });
+        const response = await slowFetch(`${root}/media`, { method: 'POST', body: form });
+        if (!response.ok) return await refusal(response);
         const parsed: unknown = await response.json().catch(() => null);
-        if (!response.ok)
-          return ResultExtensions.fail(
-            ApiFailureFactory.create('http', response, isObject(parsed) ? (parsed as Record<string, unknown>) : null),
-          );
         return isObject(parsed)
           ? ResultExtensions.ok(readMedia(parsed))
           : ResultExtensions.fail(ApiFailureFactory.create('protocol'));
@@ -241,12 +263,12 @@ export function createBlogApi(fetchImplementation: typeof fetch = integrationFet
   } as const;
 }
 
-export const blogApi = createBlogApi();
+export const blogApi = createBlogApi(integrationFetch, slowIntegrationFetch);
 
 export const blogLinks = {
   preview: (id: string) => `/preview/${id}`,
   story: (slug: string, language = 'en') => `${language === 'en' ? '' : `/${language}`}/journal/${slug}/`,
   site: '/',
-  export: '/api/blog/export/site.zip',
-  media: (sha: string) => `/media/${sha}/preview`,
+  /** An image's web copy in one of the widths the API keeps (px); the original stays with the image editor. */
+  media: (sha: string, width: 480 | 900 | 1400 = 480) => `/media/${sha}/preview/${width}`,
 } as const;

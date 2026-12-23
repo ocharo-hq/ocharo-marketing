@@ -1,21 +1,16 @@
 <script setup lang="ts">
-import { onMounted, onScopeDispose, ref } from "vue";
-import { SplashScreen } from "@wod-sdk-beta/fe/presentation/feedback";
-import { useUiLocale } from "./UseUiLocale";
+import { onMounted, onScopeDispose, ref } from 'vue';
+import { SplashScreen } from '@wod-sdk-beta/fe/presentation/feedback';
+import { useUiLocale } from './UseUiLocale';
 
-/**
- * Covers an Ocharo app's first load: the Ocharo wordmark above the boot bar on the theme background. It renders what
- * the static twin in the app's `index.html` draws (styled by its `public/boot-splash.css`, whose wordmark classes it
- * shares), replaces that twin as the app mounts, and lifts once the bar is full. An app mounts only after its first
- * route and its session are ready, so mounting is the last boot stage.
- */
-defineOptions({ name: "BootSplash" });
+/** Takes over the static splash in `index.html` as the app mounts, fills its bar, then lifts. */
+defineOptions({ name: 'BootSplash' });
 const props = withDefaults(
   defineProps<{
     /** The app's base path, which serves the wordmark files from its `public/`. */
     base?: string;
   }>(),
-  { base: "/" },
+  { base: '/' },
 );
 /** The boot stages the bar reports: the static twin holds at `Scripts`; a mounted app is `Ready`. */
 const BootProgress = { Scripts: 35, Ready: 100 } as const;
@@ -42,12 +37,7 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <SplashScreen
-    :is-open="isOpen"
-    :value="progress"
-    is-overlay
-    :label="t('Loading…')"
-  >
+  <SplashScreen :is-open="isOpen" :value="progress" is-overlay :label="t('Loading…')">
     <template #logo>
       <img
         class="boot-splash-wordmark boot-splash-wordmark-ink"

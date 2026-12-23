@@ -1,4 +1,4 @@
-import { integrationFetch } from '@ocharomarketing/connect';
+import { integrationFetch, slowIntegrationFetch } from '@ocharomarketing/connect';
 import type { QueuePublicationApiRequest } from './models/QueuePublicationApiRequest';
 import type { SourceAnalysisCreateApiRequest } from './models/SourceAnalysisCreateApiRequest';
 import {
@@ -9,35 +9,42 @@ import {
 } from '@wod-sdk-beta/fe/foundation/http';
 
 import type {
-  ChannelStrategyModel,
-  EngagementInput,
-  EngagementObservationModel,
-  OperationsOverviewModel,
+  AssetModel,
   AutomationRunModel,
   AutomationSettingsModel,
   BlogStoryModel,
-  CatalogueSyncReportModel,
-  SlotFillReportModel,
-  ConnectionModel,
-  PublicationOperationModel,
-  MetricCacheModel,
-  SourceAnalysisModel,
-  AssetModel,
   CardPreviewModel,
+  CatalogueSyncReportModel,
+  ChannelStrategyModel,
+  ChannelType,
+  ConnectionModel,
+  CreativeImportModel,
   DraftModel,
+  EngagementInput,
+  EngagementObservationModel,
   GenerationJobModel,
+  LocaleType,
+  MetricCacheModel,
+  OperationsOverviewModel,
+  PendingJobModel,
+  PublicationOperationModel,
   ScanModel,
   ScheduleModel,
+  SlotFillReportModel,
+  SourceAnalysisModel,
   TextSuggestionModel,
   WorkspaceModel,
 } from '../../domain/marketing';
 import { MarketingDecoders } from './MarketingDecoders';
 import type { CardCreateApiRequest } from './models/CardCreateApiRequest';
 import type { DraftCreateUpdateApiRequest } from './models/DraftCreateUpdateApiRequest';
+import type { BulkDraftCreateApiRequest } from './models/BulkDraftCreateApiRequest';
 import type { GenerationCreateApiRequest } from './models/GenerationCreateApiRequest';
+import type { StoryDraftCreateApiRequest } from './models/StoryDraftCreateApiRequest';
+import type { TextSuggestionApiRequest } from './models/TextSuggestionApiRequest';
 
 /** Preserves structured ProblemDetails while keeping raw successful DTOs. */
-const MarketingEnvelope: ResponseEnvelope = {
+export const MarketingEnvelope: ResponseEnvelope = {
   unwrap: rawEnvelope.unwrap,
   toFailure: (parsed, response) =>
     ApiFailureFactory.create(
@@ -50,8 +57,13 @@ const MarketingEnvelope: ResponseEnvelope = {
 };
 
 /** Creates the same-origin marketing endpoint boundary with explicit, non-retried mutations. */
-export function createMarketingApi(fetchImplementation: typeof fetch = integrationFetch) {
+export function createMarketingApi(
+  fetchImplementation: typeof fetch = integrationFetch,
+  slowFetch = fetchImplementation,
+) {
   const client = createApiClient({ envelope: MarketingEnvelope, retry: false, fetch: fetchImplementation });
+  /** Sends the writes that wait for a file or an outside service. */
+  const slowClient = createApiClient({ envelope: MarketingEnvelope, retry: false, fetch: slowFetch });
   const root = '/api/marketing';
   return {
     getOperations(signal?: AbortSignal) {
@@ -79,7 +91,7 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
       });
     },
     verifyConnection(id: string) {
-      return client.post<ConnectionModel>(`${root}/connections/${encodeURIComponent(id)}/verify`, {
+      return slowClient.post<ConnectionModel>(`${root}/connections/${encodeURIComponent(id)}/verify`, {
         body: {},
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.connection, value),
       });
@@ -97,7 +109,7 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
       });
     },
     reconcilePublication(id: string) {
-      return client.post<PublicationOperationModel>(`${root}/schedules/${encodeURIComponent(id)}/reconcile`, {
+      return slowClient.post<PublicationOperationModel>(`${root}/schedules/${encodeURIComponent(id)}/reconcile`, {
         body: {},
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.publication, value),
       });
@@ -109,7 +121,7 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
       });
     },
     refreshMetrics(id: string) {
-      return client.post<MetricCacheModel>(`${root}/schedules/${encodeURIComponent(id)}/metrics/refresh`, {
+      return slowClient.post<MetricCacheModel>(`${root}/schedules/${encodeURIComponent(id)}/metrics/refresh`, {
         body: {},
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.metricCache, value),
       });
@@ -121,7 +133,7 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
       });
     },
     analyzeSources(body: SourceAnalysisCreateApiRequest) {
-      return client.post<SourceAnalysisModel>(`${root}/source-analysis`, {
+      return slowClient.post<SourceAnalysisModel>(`${root}/source-analysis`, {
         body,
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.sourceAnalysis, value),
       });
@@ -138,9 +150,23 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.workspace, value),
       });
     },
-    saveDraft(body: DraftCreateUpdateApiRequest, id?: string) {
-      const path = id ? `${root}/drafts/${encodeURIComponent(id)}` : `${root}/drafts`;
-      return (id ? client.put : client.post)<DraftModel>(path, {
+    /** Reads the jobs that have not finished (`GET workspace/pending-jobs`). */
+    getPendingJobs(signal?: AbortSignal) {
+      return client.get<PendingJobModel[]>(`${root}/workspace/pending-jobs`, {
+        signal,
+        decode: (value) => MarketingDecoders.decode(MarketingDecoders.pendingJobs, value),
+      });
+    },
+    /** Stores a new post; the same `operationId` answers with the first one (`POST drafts`). */
+    createDraft(body: DraftCreateUpdateApiRequest, operationId: string) {
+      return client.post<DraftModel>(`${root}/drafts`, {
+        body: { ...body, operationId },
+        decode: (value) => MarketingDecoders.decode(MarketingDecoders.draft, value),
+      });
+    },
+    /** Saves a post over the revision it started from (`PUT drafts/{id}`). */
+    updateDraft(id: string, body: DraftCreateUpdateApiRequest) {
+      return client.put<DraftModel>(`${root}/drafts/${encodeURIComponent(id)}`, {
         body,
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.draft, value),
       });
@@ -151,15 +177,9 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.draft, value),
       });
     },
-    scheduleDraft(id: string, expectedRevision: number, channel: string, scheduledAt: string) {
+    scheduleDraft(id: string, expectedRevision: number, channel: ChannelType, scheduledAt: string) {
       return client.post<ScheduleModel>(`${root}/drafts/${encodeURIComponent(id)}/schedule`, {
         body: { expectedRevision, channel, scheduledAt },
-        decode: (value) => MarketingDecoders.decode(MarketingDecoders.schedule, value),
-      });
-    },
-    cancelSchedule(id: string) {
-      return client.post<ScheduleModel>(`${root}/schedules/${encodeURIComponent(id)}/cancel`, {
-        body: {},
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.schedule, value),
       });
     },
@@ -167,7 +187,7 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
       return client.get(`${root}/drafts/${encodeURIComponent(id)}/export`, { response: 'blob' });
     },
     exportAtlas(assetIds: string[]) {
-      return client.post(`${root}/atlas/export`, { body: { assetIds }, response: 'blob' });
+      return slowClient.post(`${root}/atlas/export`, { body: { assetIds }, response: 'blob' });
     },
     previewCard(body: CardCreateApiRequest, signal?: AbortSignal) {
       return client.post<CardPreviewModel>(`${root}/cards/preview`, {
@@ -176,9 +196,9 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.preview, value),
       });
     },
-    renderCard(body: CardCreateApiRequest) {
+    renderCard(body: CardCreateApiRequest, operationId: string) {
       return client.post<GenerationJobModel>(`${root}/cards/render`, {
-        body,
+        body: { ...body, operationId },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.job, value),
       });
     },
@@ -188,20 +208,20 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.scan, value),
       });
     },
-    assist(prompt: string, operation: string, locale: string) {
-      return client.post<TextSuggestionModel>(`${root}/assist/text`, {
-        body: { prompt, operation, locale },
+    assist(body: TextSuggestionApiRequest, operationId: string) {
+      return slowClient.post<TextSuggestionModel>(`${root}/assist/text`, {
+        body: { ...body, operationId },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.text, value),
       });
     },
-    generate(body: GenerationCreateApiRequest) {
+    generate(body: GenerationCreateApiRequest, operationId: string) {
       return client.post<GenerationJobModel>(`${root}/generation-jobs`, {
-        body,
+        body: { ...body, operationId },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.job, value),
       });
     },
     syncCatalogue() {
-      return client.post<CatalogueSyncReportModel>(`${root}/catalogue/sync`, {
+      return slowClient.post<CatalogueSyncReportModel>(`${root}/catalogue/sync`, {
         body: {},
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.syncReport, value),
       });
@@ -224,25 +244,19 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.automationRun, value),
       });
     },
-    fillSlots(days: number) {
+    fillSlots(days: number, operationId: string) {
       return client.post<SlotFillReportModel>(`${root}/automation/fill`, {
-        body: { days },
+        body: { days, operationId },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.fillReport, value),
       });
     },
-    createDrafts(body: {
-      productIds: string[];
-      locale: string;
-      presetId: string;
-      channels: string[];
-      template: string | null;
-    }) {
+    createDrafts(body: BulkDraftCreateApiRequest, operationId: string) {
       return client.post<DraftModel[]>(`${root}/automation/drafts`, {
-        body,
+        body: { ...body, operationId },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.drafts, value),
       });
     },
-    renderCaption(productId: string, locale: string) {
+    renderCaption(productId: string, locale: LocaleType) {
       return client.post<{ caption: string }>(`${root}/automation/caption`, {
         body: { productId, locale },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.caption, value),
@@ -254,24 +268,35 @@ export function createMarketingApi(fetchImplementation: typeof fetch = integrati
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.stories, value),
       });
     },
-    draftFromStory(body: { link: string; productId: string; channels: string[]; locale: string; presetId: string }) {
+    draftFromStory(body: StoryDraftCreateApiRequest, operationId: string) {
       return client.post<DraftModel>(`${root}/blog/stories/draft`, {
-        body,
+        body: { ...body, operationId },
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.draft, value),
       });
     },
-    upload(file: File, provenance: string, role: string) {
+    upload(file: File, provenance: string, role: string, operationId: string) {
       const body = new FormData();
+      body.append('operationId', operationId);
       body.append('file', file);
       body.append('provenance', provenance);
       body.append('role', role);
-      return client.post<AssetModel>(`${root}/assets`, {
+      return slowClient.post<AssetModel>(`${root}/assets`, {
         body,
         decode: (value) => MarketingDecoders.decode(MarketingDecoders.asset, value),
+      });
+    },
+    importCreative(manifest: File, image: File, productId: string) {
+      const body = new FormData();
+      body.append('manifest', manifest);
+      body.append('image', image);
+      body.append('productId', productId);
+      return slowClient.post<CreativeImportModel>(`${root}/creative-imports`, {
+        body,
+        decode: (value) => MarketingDecoders.decode(MarketingDecoders.creativeImport, value),
       });
     },
   } as const;
 }
 
 /** The live same-origin endpoint edge. */
-export const marketingApi = createMarketingApi();
+export const marketingApi = createMarketingApi(integrationFetch, slowIntegrationFetch);

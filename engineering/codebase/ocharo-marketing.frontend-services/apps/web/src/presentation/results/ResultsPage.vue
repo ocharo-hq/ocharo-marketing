@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
-import { computed } from 'vue';
+import { computed, useTemplateRef, watch } from 'vue';
 import { ArrowUpRight, BarChart3, Link2 } from 'lucide-vue-next';
 import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
-import { Button } from '@wod-sdk-beta/fe/presentation/actions';
+import { Button, LoadMoreButton } from '@wod-sdk-beta/fe/presentation/actions';
+import { DataRegion } from '@wod-sdk-beta/fe/presentation/feedback';
 import { useMarketingWorkspace } from '../../application/common';
+import { useShownItems } from '../../application/products';
+import { useSavedMetrics } from '../../application/results';
 import StatusIndicator from '../common/StatusIndicator.vue';
 import ObservedMetricsPanel from './ObservedMetricsPanel.vue';
 import ManualEngagementPanel from './ManualEngagementPanel.vue';
+import { metricLabel } from './MetricLabels';
 const { t: ui, formatNumber, formatDate } = useUiLocale();
 
 /** Presents observations only when actual channel evidence exists. */
@@ -18,22 +22,27 @@ const workspace = desk.workspace;
 const published = computed(
   () => workspace.value?.schedules.filter((item) => ['published', 'accepted', 'unknown'].includes(item.status)) ?? [],
 );
-/** Metric labels use familiar operator language. */
-function metricName(name: string) {
-  return (
-    (
-      {
-        views: 'Ko‘rishlar',
-        reach: 'Qamrov',
-        engagement: 'Faollik',
-        followers: 'Obunachilar',
-        likes: 'Yoqtirishlar',
-        saves: 'Saqlashlar',
-        comments: 'Izohlar',
-      } as Record<string, string>
-    )[name] ?? name
-  );
-}
+/** How much of every plan the workspace holds, `null` while it holds them all. */
+const uncovered = computed(() => {
+  const shown = workspace.value?.schedules.length ?? 0;
+  const total = workspace.value?.totals?.schedules ?? shown;
+  return total > shown ? { shown: formatNumber(shown), total: formatNumber(total) } : null;
+});
+const planList = useTemplateRef<HTMLElement>('planList');
+const { caches, isLoading, hasFailed, load } = useSavedMetrics();
+const { loader: planLoader, shown: shownPlans } = useShownItems({
+  items: () => published.value,
+  key: (plan) => plan.id,
+  list: planList,
+});
+/** Reads every plan's saved metrics once there is a published plan to show them for. */
+watch(
+  () => published.value.length > 0,
+  (hasPublished) => {
+    if (hasPublished && !caches.value) void load();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -46,7 +55,7 @@ function metricName(name: string) {
           {{ ui('Metrics appear when actual observations exist. Missing data is not zero.') }}
         </p>
       </div>
-      <Button variant="outline" @click="desk.navigate('/connections')"
+      <Button variant="outline" class="min-h-11" @click="desk.navigate('/connections')"
         ><Icon :icon="Link2" :size="16" class="mr-2" />{{ ui('Channels') }}</Button
       >
     </div>
@@ -60,7 +69,7 @@ function metricName(name: string) {
         <div class="flex items-start justify-between gap-3">
           <div>
             <p class="text-xs capitalize text-muted-foreground">{{ metric.channel }}</p>
-            <h2 class="mt-2 text-sm font-semibold">{{ ui(metricName(metric.name)) }}</h2>
+            <h2 class="mt-2 text-sm font-semibold">{{ ui(metricLabel(metric.name)) }}</h2>
           </div>
           <StatusIndicator :status="metric.status" />
         </div>
@@ -83,12 +92,15 @@ function metricName(name: string) {
           )
         }}
       </p>
-      <Button class="mt-6" @click="desk.navigate('/connections')"
+      <Button class="mt-6 min-h-11" @click="desk.navigate('/connections')"
         >{{ ui('View connection status') }} <Icon :icon="ArrowUpRight" :size="16" class="ml-2"
       /></Button>
     </section>
     <section :class="published.length ? 'rounded-2xl border border-border bg-card p-6' : 'query-region'">
       <h2 class="font-editorial text-2xl">{{ ui('Publishing history') }}</h2>
+      <p v-if="uncovered" class="mt-2 text-xs text-warning">
+        {{ ui('Taken from the latest {shown} of {total} plans.', uncovered) }}
+      </p>
       <div v-if="published.length" class="mt-5 divide-y divide-border">
         <div v-for="item in published" :key="item.id" class="flex flex-wrap items-center justify-between gap-4 py-4">
           <div>
@@ -105,15 +117,45 @@ function metricName(name: string) {
         {{ ui('No channel delivery history yet. Planned posts are not included in this list.') }}
       </p>
     </section>
-    <div v-if="published.length" class="space-y-5">
-      <ObservedMetricsPanel v-for="plan in published" :key="plan.id" :plan="plan" />
-    </div>
+    <DataRegion
+      v-if="published.length"
+      :is-first-load="caches === null && !hasFailed"
+      :is-refreshing="isLoading && caches !== null"
+      :error="hasFailed ? { message: '' } : null"
+      :has-data="caches !== null"
+      :unavailable-title="ui('Saved results are unavailable right now.')"
+      :loading-label="ui('Loading saved results…')"
+      @retry="load"
+    >
+      <template #retry="{ retry }">
+        <Button variant="outline" class="min-h-11" :is-loading="isLoading" @click="retry">{{ ui('Retry') }}</Button>
+      </template>
+      <template #skeleton>
+        <div class="space-y-5" aria-hidden="true">
+          <div
+            v-for="card in Math.min(published.length, 3)"
+            :key="card"
+            class="h-72 animate-pulse rounded-2xl bg-muted"
+          />
+        </div>
+      </template>
+      <div ref="planList" class="space-y-5">
+        <ObservedMetricsPanel
+          v-for="(plan, index) in shownPlans"
+          :key="plan.id"
+          :plan="plan"
+          :saved="caches?.get(plan.id)"
+          v-bind="planLoader.itemAttrs(index)"
+        />
+      </div>
+      <LoadMoreButton :loader="planLoader" />
+    </DataRegion>
     <section class="grid gap-4 md:grid-cols-3">
       <article
         v-for="idea in [
-          { title: 'A yoki B', note: 'Izoh va javoblar orqali rang yoki dizayn qiziqishini baholang.' },
-          { title: 'Mahsulot kartasi', note: 'Saqlash va mahsulot haqidagi savollarni kuzating.' },
-          { title: 'Jarayon videosi', note: 'Ko‘rish davomiyligi va ulashishlarni kuzating.' },
+          { title: 'A or B', note: 'Assess interest in colours or designs through comments and replies.' },
+          { title: 'Product card', note: 'Track saves and questions about the product.' },
+          { title: 'Process video', note: 'Track viewing duration and shares.' },
         ]"
         :key="idea.title"
         class="rounded-xl border border-dashed border-border p-5"

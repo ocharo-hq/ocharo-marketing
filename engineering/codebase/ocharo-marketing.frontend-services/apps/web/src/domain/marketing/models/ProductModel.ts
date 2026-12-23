@@ -1,4 +1,4 @@
-/** Represents product data used by the marketing workspace. */
+/** Represents one catalogue product with what is known and what is missing about it. */
 export interface ProductModel {
   /** The id value. */
   id: string;
@@ -44,6 +44,9 @@ export interface ProductModel {
 
   /** Lowest (bulk) unit price from Ocharo Catalogue, when synced. */
   wholesalePrice?: number | null;
+
+  /** When the catalogue withdrew the product; absent from a listed one. */
+  withdrawnAt?: string | null;
 }
 
 /** One language's product copy from Ocharo Catalogue. */

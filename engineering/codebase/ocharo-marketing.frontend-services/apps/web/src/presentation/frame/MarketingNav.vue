@@ -12,18 +12,25 @@ import {
 } from '../../domain/shared/MarketingSections';
 import { SectionIcons } from './ShellIcons';
 
-/**
- * Marketing's sidebar: Create, Plan, Results and Settings, each under its heading. As an icon rail the labels stay for
- * assistive technology and show as tooltips; the draft count hides there. The frame owns the collapse control.
- */
+/** Renders Marketing's sidebar: Create, Plan, Results and Settings, each under its heading. */
 defineOptions({ name: 'MarketingNav' });
 const props = withDefaults(
-  defineProps<{ current: MarketingSection | null; collapsed: boolean; draftCount?: number }>(),
-  {
-    draftCount: 0,
-  },
+  defineProps<{
+    current: MarketingSection | null;
+    collapsed: boolean;
+    /** How many posts are saved. */
+    draftCount?: number;
+    /** How many enquiries nobody has answered. */
+    newInquiryCount?: number;
+  }>(),
+  { draftCount: 0, newInquiryCount: 0 },
 );
-const { t } = useUiLocale();
+const { t, formatNumber } = useUiLocale();
+/** The number beside a section, with what it counts; a section without one shows none. */
+const badges = computed<Partial<Record<MarketingSection, { readonly count: number; readonly label: string }>>>(() => ({
+  posts: { count: props.draftCount, label: 'saved' },
+  inquiries: { count: props.newInquiryCount, label: 'unanswered' },
+}));
 const groups = computed(() =>
   Object.values(MarketingSectionGroup).map((group) => ({
     group,
@@ -56,10 +63,10 @@ const labelClass = computed(() => (props.collapsed ? 'sr-only' : 'min-w-0 flex-1
         <RouterLink :to="section.path" :title="props.collapsed ? t(section.label) : undefined"
           ><span :class="labelClass">{{ t(section.label) }}</span></RouterLink
         >
-        <template v-if="section.id === 'posts' && props.draftCount > 0" #trailing
-          ><span
-            class="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground"
-            >{{ props.draftCount }}</span
+        <template v-if="badges[section.id]?.count" #trailing
+          ><span class="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground"
+            >{{ formatNumber(badges[section.id]!.count)
+            }}<span class="sr-only">{{ ` ${t(badges[section.id]!.label)}` }}</span></span
           ></template
         >
       </SidebarMenuItem>

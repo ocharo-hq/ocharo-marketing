@@ -1,27 +1,19 @@
+import { ChannelTypeLabels } from './enums/ChannelType';
 import type { EngagementObservationModel } from './models/OperationsModels';
 
 /** Human labels and same-source comparisons for operator-entered evidence. */
 export const OperationsExtensions = {
-  channels: {
-    instagram: 'Instagram',
-    telegram: 'Telegram',
-    x: 'X',
-    whatsapp: 'WhatsApp',
-    blog: 'Ocharo Blog',
-    atlas: 'Atlas',
-    wear: 'Wear',
-    catalogue: 'Catalogue',
-  } as Record<string, string>,
+  channels: ChannelTypeLabels as Readonly<Record<string, string>>,
   metrics: [
-    { key: 'views', label: 'Ko‘rishlar' },
-    { key: 'reach', label: 'Qamrov' },
-    { key: 'likes', label: 'Yoqtirishlar' },
-    { key: 'comments', label: 'Izohlar' },
-    { key: 'shares', label: 'Ulashishlar' },
-    { key: 'saves', label: 'Saqlashlar' },
-    { key: 'clicks', label: 'Havola bosishlar' },
-    { key: 'enquiries', label: 'So‘rovlar' },
-    { key: 'orders', label: 'Buyurtmalar' },
+    { key: 'views', label: 'Views' },
+    { key: 'reach', label: 'Reach' },
+    { key: 'likes', label: 'Likes' },
+    { key: 'comments', label: 'Comments' },
+    { key: 'shares', label: 'Shares' },
+    { key: 'saves', label: 'Saves' },
+    { key: 'clicks', label: 'Link clicks' },
+    { key: 'enquiries', label: 'Enquiries' },
+    { key: 'orders', label: 'Orders' },
   ] as const,
   latest(values: EngagementObservationModel[]) {
     const sorted = [...values].sort(
@@ -47,9 +39,8 @@ export const OperationsExtensions = {
       .sort((a, b) => b.observation.observedAt.localeCompare(a.observation.observedAt))[0];
   },
   deliveryMode(channel: string) {
-    if (channel === 'telegram' || channel === 'x') return 'Tasdiqlangan ulanish orqali yuborish yoki qo‘lda eksport';
-    if (channel === 'instagram' || channel === 'whatsapp')
-      return 'Qo‘lda joylash; tasdiqlangan avtomatik ulanish mavjud emas';
-    return 'Ocharo tahririy ilovasi; ijtimoiy tarmoq yuborishidan alohida';
+    if (channel === 'telegram' || channel === 'x') return 'Send through a verified connection or export manually';
+    if (channel === 'instagram' || channel === 'whatsapp') return 'Manual publishing; no verified automatic connection';
+    return 'Ocharo editorial app; separate from social delivery';
   },
 };

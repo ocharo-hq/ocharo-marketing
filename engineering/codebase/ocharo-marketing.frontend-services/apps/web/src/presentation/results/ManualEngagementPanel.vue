@@ -1,163 +1,78 @@
 <script setup lang="ts">
-import MarketingSelect from '@ocharomarketing/connect/MarketingSelect.vue';
-import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
-import { SkeletonState } from '@wod-sdk-beta/fe/presentation/feedback';
-import { useErrorToast } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
 import { Button } from '@wod-sdk-beta/fe/presentation/actions';
-import { useMarketingWorkspace } from '../../application/common';
-import {
-  type EngagementInput,
-  type OperationsOverviewModel,
-  type EngagementObservationModel,
-} from '../../domain/marketing';
-import { OperationsExtensions as ops } from '../../domain/marketing/OperationsExtensions';
-import OperationsUnsavedGuard from '../common/OperationsUnsavedGuard.vue';
-const { t: ui, formatDate } = useUiLocale();
+import { SkeletonState } from '@wod-sdk-beta/fe/presentation/feedback';
+import { TextAreaInput, TextInput, UrlInput } from '@wod-sdk-beta/fe/presentation/forms';
+import MarketingSelect from '@ocharomarketing/connect/MarketingSelect.vue';
+import RightsButton from '@ocharomarketing/connect/RightsButton.vue';
+import UnsavedChangesGuard from '@ocharomarketing/connect/UnsavedChangesGuard.vue';
+import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
+import { useMarketingWorkspace } from '../../application/common';
+import { useManualEngagement, type EngagementMetric } from '../../application/results';
+import type { EngagementObservationModel } from '../../domain/marketing';
+import { OperationsExtensions as ops } from '../../domain/marketing/OperationsExtensions';
+
+/** @internal One day (ms). */
+const DayMs = 86_400_000;
+
+/** Renders the results operators recorded by hand, and the form that records one. */
+defineOptions({ name: 'ManualEngagementPanel' });
+const { t: ui, formatDate, formatNumber } = useUiLocale();
 const desk = useMarketingWorkspace();
-const overview = ref<OperationsOverviewModel | null>(null);
+const {
+  overview,
+  isLoading: loading,
+  isSaving: saving,
+  isOpen,
+  form,
+  isDirty: dirty,
+  load,
+  begin,
+  close,
+  save,
+} = useManualEngagement();
+const entry = useTemplateRef<HTMLFormElement>('entry');
 const channel = ref('all');
 const period = ref('30');
-const saving = ref(false);
-const loading = ref(false);
-const open = ref(false);
-const error = ref('');
-useErrorToast(error);
-const abort = new AbortController();
-let disposed = false;
-function localInput(date: Date) {
-  return new Date(date.getTime() + 5 * 3600000).toISOString().slice(0, 16);
-}
-function fresh() {
-  return {
-    id: crypto.randomUUID(),
-    channel: 'instagram',
-    postUrl: '',
-    title: '',
-    scheduleId: '',
-    publishedAt: localInput(new Date()),
-    observedAt: localInput(new Date()),
-    evidenceNote: '',
-    views: '',
-    reach: '',
-    likes: '',
-    comments: '',
-    shares: '',
-    saves: '',
-    clicks: '',
-    enquiries: '',
-    orders: '',
-  };
-}
-const form = reactive(fresh());
-const baseline = ref(JSON.stringify(form));
-const dirty = computed(() => JSON.stringify(form) !== baseline.value);
 const filtered = computed(() =>
   (overview.value?.observations ?? []).filter(
     (item) =>
       (channel.value === 'all' || item.observation.channel === channel.value) &&
-      (period.value === 'all' ||
-        Date.parse(item.observation.observedAt) >= Date.now() - Number(period.value) * 86400000),
+      (period.value === 'all' || Date.parse(item.observation.observedAt) >= Date.now() - Number(period.value) * DayMs),
   ),
 );
 const latest = computed(() => ops.latest(filtered.value));
 const eligibleSchedules = computed(() =>
   (desk.workspace.value?.schedules ?? []).filter((s) => s.channel === form.channel),
 );
+onMounted(load);
+
+/** Opens the form and brings it on screen: its cards can sit far below it. */
+async function open(item?: EngagementObservationModel) {
+  begin(item);
+  await nextTick();
+  entry.value?.scrollIntoView?.({ block: 'start' });
+  entry.value?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+}
+
 function date(value: string) {
   return formatDate(value, { hour: '2-digit', minute: '2-digit' });
 }
-function delta(item: EngagementObservationModel, key: (typeof ops.metrics)[number]['key']) {
-  const previous = ops.previous(item, overview.value?.observations ?? []);
-  const old = previous?.observation[key];
+
+/** Formats a count; an unknown one is a dash, never zero. */
+function count(value: number | null): string {
+  return value === null ? '—' : formatNumber(value);
+}
+
+/** Resolves how a count changed since the post's previous observation, `null` when either is unknown. */
+function delta(item: EngagementObservationModel, key: EngagementMetric) {
+  const old = ops.previous(item, overview.value?.observations ?? [])?.observation[key];
   const current = item.observation[key];
   if (old === null || old === undefined || current === null) return null;
   const difference = current - old;
-  return `${difference >= 0 ? '+' : ''}${difference}`;
+  return `${difference >= 0 ? '+' : ''}${formatNumber(difference)}`;
 }
-async function load(afterSave = false) {
-  if (loading.value || (!afterSave && (saving.value || dirty.value))) return;
-  loading.value = true;
-  try {
-    const result = await desk.getOperations(abort.signal);
-    if (disposed) return;
-    if (result.ok) {
-      overview.value = result.value;
-      error.value = '';
-    } else if (result.failure.code !== 'cancelled') error.value = desk.failureMessage(result.failure);
-  } catch {
-    if (!disposed) error.value = requestFailureMessage({ code: 'transport', status: 0 });
-  } finally {
-    if (!disposed) loading.value = false;
-  }
-}
-function newObservation(item?: EngagementObservationModel) {
-  if (dirty.value || saving.value || loading.value) return;
-  Object.assign(form, fresh());
-  if (item)
-    Object.assign(form, {
-      channel: item.observation.channel,
-      postUrl: item.observation.postUrl,
-      title: item.observation.title,
-      scheduleId: item.observation.scheduleId ?? '',
-      publishedAt: localInput(new Date(item.observation.publishedAt)),
-    });
-  baseline.value = JSON.stringify(form);
-  open.value = true;
-  error.value = '';
-}
-function close() {
-  if (saving.value) return;
-  Object.assign(form, fresh());
-  baseline.value = JSON.stringify(form);
-  open.value = false;
-  error.value = '';
-}
-async function save() {
-  if (saving.value || loading.value) return;
-  const observed = new Date(`${form.observedAt}:00+05:00`);
-  const published = new Date(`${form.publishedAt}:00+05:00`);
-  if (!Number.isFinite(observed.getTime()) || !Number.isFinite(published.getTime())) {
-    error.value = 'Sana va vaqtni to‘ldiring.';
-    return;
-  }
-  const values = Object.fromEntries(
-    ops.metrics.map(({ key }) => [key, form[key] === '' ? null : Number(form[key])]),
-  ) as Pick<EngagementInput, (typeof ops.metrics)[number]['key']>;
-  const snapshot: EngagementInput = {
-    ...values,
-    id: form.id,
-    channel: form.channel,
-    title: form.title.trim(),
-    postUrl: form.postUrl.trim(),
-    scheduleId: form.scheduleId || null,
-    publishedAt: published.toISOString(),
-    observedAt: observed.toISOString(),
-    evidenceNote: form.evidenceNote.trim(),
-  };
-  saving.value = true;
-  error.value = '';
-  try {
-    const result = await desk.recordEngagement(snapshot);
-    if (disposed) return;
-    if (result.ok) {
-      Object.assign(form, fresh());
-      baseline.value = JSON.stringify(form);
-      open.value = false;
-      desk.notice.value = 'Qo‘lda kuzatuv saqlandi. Kanal tasdig‘i o‘zgarmadi.';
-      await load(true);
-    } else error.value = desk.failureMessage(result.failure);
-  } finally {
-    saving.value = false;
-  }
-}
-onMounted(load);
-onBeforeUnmount(() => {
-  disposed = true;
-  abort.abort();
-});
 </script>
 <template>
   <section class="space-y-5" aria-labelledby="manual-engagement-heading">
@@ -173,14 +88,21 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="flex flex-wrap gap-3">
-        <Button variant="outline" :is-disabled="dirty || saving || loading" :is-loading="loading" @click="load()">{{
+        <Button variant="outline" class="min-h-11" :is-disabled="saving" :is-loading="loading" @click="load()">{{
           ui('Refresh')
         }}</Button>
-        <Button :is-disabled="dirty || saving || loading" @click="newObservation()">{{ ui('Add observation') }}</Button>
+        <RightsButton needs="edit" class="min-h-11" :is-disabled="dirty || saving" @click="open()">{{
+          ui('Add observation')
+        }}</RightsButton>
       </div>
     </div>
 
-    <form v-if="open" class="space-y-4 rounded-xl border border-border bg-background p-4" @submit.prevent="save">
+    <form
+      v-if="isOpen"
+      ref="entry"
+      class="space-y-4 rounded-xl border border-border bg-background p-4"
+      @submit.prevent="save"
+    >
       <h3 class="font-semibold">{{ ui('Cumulative post metrics') }}</h3>
       <fieldset :disabled="saving" class="space-y-4">
         <div class="grid gap-4 sm:grid-cols-2">
@@ -188,7 +110,7 @@ onBeforeUnmount(() => {
             >{{ ui('Channel')
             }}<MarketingSelect
               v-model="form.channel"
-              class="mt-1 w-full"
+              class="mt-1 min-h-11 w-full"
               :label="ui('Channel')"
               :options="Object.entries(ops.channels).map(([value, label]) => ({ value, label: ui(label) }))"
               :disabled="saving"
@@ -198,7 +120,7 @@ onBeforeUnmount(() => {
             >{{ ui('Existing plan (optional)')
             }}<MarketingSelect
               v-model="form.scheduleId"
-              class="mt-1 w-full"
+              class="mt-1 min-h-11 w-full"
               :label="ui('Existing plan (optional)')"
               :options="[
                 { value: '' as const, label: ui('Not linked to a plan') },
@@ -208,23 +130,17 @@ onBeforeUnmount(() => {
           /></label>
         </div>
         <label class="block text-xs font-semibold"
-          >{{ ui('Post name')
-          }}<input
-            v-model="form.title"
-            required
-            maxlength="160"
-            class="mt-1 w-full rounded-lg border border-border bg-card p-2"
+          >{{ ui('Post name') }}<TextInput v-model="form.title" is-required :maxlength="160" class="mt-1 min-h-11"
         /></label>
         <label class="block text-xs font-semibold"
           >{{ ui('Published post URL')
-          }}<input
+          }}<UrlInput
             v-model="form.postUrl"
-            type="url"
             pattern="https://.*"
-            required
-            maxlength="500"
+            is-required
+            :maxlength="500"
             placeholder="https://"
-            class="mt-1 w-full rounded-lg border border-border bg-card p-2"
+            class="mt-1 min-h-11"
         /></label>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-xs font-semibold"
@@ -233,7 +149,7 @@ onBeforeUnmount(() => {
               v-model="form.publishedAt"
               type="datetime-local"
               required
-              class="mt-1 w-full min-w-0 rounded-lg border border-border bg-card p-2"
+              class="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-border bg-card p-2"
           /></label>
           <label class="block text-xs font-semibold"
             >{{ ui('Observed at · Tashkent')
@@ -241,7 +157,7 @@ onBeforeUnmount(() => {
               v-model="form.observedAt"
               type="datetime-local"
               required
-              class="mt-1 w-full min-w-0 rounded-lg border border-border bg-card p-2"
+              class="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-border bg-card p-2"
           /></label>
         </div>
         <p class="text-xs leading-6 text-muted-foreground">
@@ -261,24 +177,28 @@ onBeforeUnmount(() => {
               max="1000000000"
               step="1"
               :placeholder="ui('Unknown')"
-              class="mt-1 w-full rounded-lg border border-border bg-card p-2"
+              class="mt-1 min-h-11 w-full rounded-lg border border-border bg-card p-2"
           /></label>
         </div>
         <label class="block text-xs font-semibold"
           >{{ ui('Source / evidence note')
-          }}<textarea
+          }}<TextAreaInput
             v-model="form.evidenceNote"
-            rows="2"
-            required
-            maxlength="1000"
+            :rows="2"
+            is-required
+            :maxlength="1000"
             :placeholder="ui('For example: Instagram Insights, reach for this post, read after 24 hours.')"
-            class="mt-1 w-full rounded-lg border border-border bg-card p-2"
+            class="mt-1"
           />
         </label>
       </fieldset>
       <div class="flex flex-wrap gap-3">
-        <Button type="submit" :is-loading="saving" :is-disabled="saving">{{ ui('Save observation') }}</Button
-        ><Button type="button" variant="ghost" :is-disabled="saving" @click="close">{{ ui('Discard changes') }}</Button>
+        <RightsButton needs="edit" type="submit" class="min-h-11" :is-loading="saving" :is-disabled="saving">{{
+          ui('Save observation')
+        }}</RightsButton
+        ><Button type="button" variant="ghost" class="min-h-11" :is-disabled="saving" @click="close">{{
+          ui('Discard changes')
+        }}</Button>
       </div>
       <p class="text-xs leading-5 text-muted-foreground">
         {{ ui('The record enters immutable history. To correct an error, add a new observation later.') }}
@@ -289,7 +209,7 @@ onBeforeUnmount(() => {
         >{{ ui('Channel')
         }}<MarketingSelect
           v-model="channel"
-          class="ml-2"
+          class="mt-1 min-h-11"
           :label="ui('Channel')"
           :options="[
             { value: 'all' as const, label: ui('All') },
@@ -300,7 +220,7 @@ onBeforeUnmount(() => {
         >{{ ui('Observation period')
         }}<MarketingSelect
           v-model="period"
-          class="ml-2"
+          class="mt-1 min-h-11"
           :label="ui('Observation period')"
           :options="[
             { value: '7' as const, label: ui('7 days') },
@@ -318,8 +238,12 @@ onBeforeUnmount(() => {
       }}
     </p>
     <p v-if="overview && overview.observationCount > overview.observations.length" class="text-xs text-warning">
-      {{ overview.observationCount }} {{ ui('latest records out of') }} {{ overview.observations.length }}
-      {{ ui('shown. Weekly totals use the full history.') }}
+      {{
+        ui('Showing the latest {shown} of {total} records. Weekly totals use the full history.', {
+          shown: formatNumber(overview.observations.length),
+          total: formatNumber(overview.observationCount),
+        })
+      }}
     </p>
     <div v-if="loading && !overview" class="query-region grid gap-4 xl:grid-cols-2" aria-busy="true">
       <article v-for="card in 2" :key="card" class="space-y-4 rounded-xl border border-border p-4" aria-hidden="true">
@@ -332,7 +256,10 @@ onBeforeUnmount(() => {
         <SkeletonState class="h-5 w-full" /><SkeletonState class="h-9 w-40" />
       </article>
     </div>
-    <p v-else-if="!overview" class="query-label">{{ ui('Manual observations unavailable') }}</p>
+    <div v-else-if="!overview" class="text-center">
+      <p class="query-label">{{ ui('Manual observations unavailable') }}</p>
+      <Button variant="outline" class="min-h-11" @click="load()">{{ ui('Retry') }}</Button>
+    </div>
     <p v-else-if="!latest.length" class="query-label">
       {{ ui('No manual observations for this period. Missing data is not counted as zero.') }}
     </p>
@@ -353,10 +280,10 @@ onBeforeUnmount(() => {
           :href="item.observation.postUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="mt-2 block break-all text-xs text-primary"
+          class="block break-all py-3.5 text-xs text-primary"
           >{{ ui('Open post') }}</a
         >
-        <p class="mt-3 text-xs text-muted-foreground">
+        <p class="text-xs text-muted-foreground">
           {{ ui('Observed:') }} {{ date(item.observation.observedAt) }} {{ ui('· Published:') }}
           {{ date(item.observation.publishedAt) }}
         </p>
@@ -365,7 +292,7 @@ onBeforeUnmount(() => {
             <p class="text-[10px] text-muted-foreground">{{ ui(metric.label) }}</p>
             <SkeletonState v-if="loading" class="mt-1 h-5 w-12" />
             <p v-else class="mt-1 text-sm font-semibold">
-              {{ item.observation[metric.key] ?? '—' }}
+              {{ count(item.observation[metric.key]) }}
               <span v-if="delta(item, metric.key) !== null" class="font-normal text-[10px] text-muted-foreground"
                 >({{ delta(item, metric.key) }})</span
               >
@@ -380,34 +307,35 @@ onBeforeUnmount(() => {
             )
           }}
         </p>
-        <Button
+        <RightsButton
+          needs="edit"
           size="sm"
           variant="outline"
-          class="mt-4"
-          :is-disabled="dirty || saving || loading"
-          @click="newObservation(item)"
-          >{{ ui('Add a new measurement') }}</Button
+          class="mt-4 min-h-11"
+          :is-disabled="dirty || saving"
+          @click="open(item)"
+          >{{ ui('Add a new measurement') }}</RightsButton
         >
-        <details class="mt-3 text-xs">
-          <summary class="cursor-pointer text-primary">{{ ui('Observation history for this post') }}</summary>
+        <details class="text-xs">
+          <summary class="cursor-pointer py-3.5 text-primary">{{ ui('Observation history for this post') }}</summary>
           <div
-            v-for="entry in overview?.observations.filter(
+            v-for="past in overview?.observations.filter(
               (x) =>
                 x.observation.channel === item.observation.channel &&
                 x.observation.postUrl === item.observation.postUrl,
             )"
-            :key="entry.observation.id"
+            :key="past.observation.id"
             class="mt-3 rounded-lg bg-muted p-3"
           >
             <p>
-              {{ date(entry.observation.observedAt) }} {{ ui('· Reach') }} {{ entry.observation.reach ?? '—' }} ·
-              {{ entry.engagementRate === null ? ui('Engagement unknown') : `${entry.engagementRate}%` }}
+              {{ date(past.observation.observedAt) }} {{ ui('· Reach') }} {{ count(past.observation.reach) }} ·
+              {{ past.engagementRate === null ? ui('Engagement unknown') : `${past.engagementRate}%` }}
             </p>
-            <p class="mt-1 text-muted-foreground">{{ entry.observation.evidenceNote }}</p>
+            <p class="mt-1 text-muted-foreground">{{ past.observation.evidenceNote }}</p>
           </div>
         </details>
       </article>
     </div>
-    <OperationsUnsavedGuard :dirty="dirty || saving" />
+    <UnsavedChangesGuard :is-dirty="dirty || saving" />
   </section>
 </template>

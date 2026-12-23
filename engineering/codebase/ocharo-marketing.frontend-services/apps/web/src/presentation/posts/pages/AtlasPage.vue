@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RightsButton from '@ocharomarketing/connect/RightsButton.vue';
 import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import SelectPickerTrigger from '../../common/PickerTrigger.vue';
 import { computed, ref } from 'vue';
@@ -6,7 +7,6 @@ import { ArrowRight, BookOpen, Download } from 'lucide-vue-next';
 
 import { downloadBlob } from '@wod-sdk-beta/fe/foundation/files';
 import { Icon } from '@wod-sdk-beta/fe/foundation/icons';
-import { Button } from '@wod-sdk-beta/fe/presentation/actions';
 import {
   SelectPicker,
   SelectPickerContent,
@@ -15,6 +15,8 @@ import {
 } from '@wod-sdk-beta/fe/presentation/forms';
 
 import { useMarketingWorkspace } from '../../../application/common';
+import { useCardRenderer } from '../../../application/posts';
+import { AssetPictureExtensions } from '../../../application/products';
 import { MarketingExtensions, type AssetModel } from '../../../domain/marketing';
 import CardPreview from '../../common/CardPreview.vue';
 const { t: ui } = useUiLocale();
@@ -23,7 +25,10 @@ const { t: ui } = useUiLocale();
 defineOptions({ name: 'AtlasPage' });
 const desk = useMarketingWorkspace();
 const workspace = desk.workspace;
-const productId = ref(workspace.value?.products[0]?.id ?? '');
+const { reason: rendererReason } = useCardRenderer();
+/** The products a card can still be made for. */
+const listed = computed(() => MarketingExtensions.listedProducts(workspace.value));
+const productId = ref(listed.value[0]?.id ?? '');
 const selected = ref<string[]>([]);
 /** The selected product holds garment and title constant during comparisons. */
 const product = computed(() => workspace.value?.products.find((item) => item.id === productId.value));
@@ -40,7 +45,7 @@ const outputs = computed(() => {
 /** Names finished artwork without exposing generated job identifiers. */
 function outputLabel(asset: AssetModel) {
   const job = workspace.value?.generationJobs.find((item) => item.outputAssetIds.includes(asset.id));
-  const product = workspace.value?.products.find((item) => item.id === job?.productId)?.name ?? 'Tayyor karta';
+  const product = workspace.value?.products.find((item) => item.id === job?.productId)?.name ?? 'Prepared card';
   const preset = workspace.value?.presets.find((item) => asset.fileName.startsWith(item.id));
   return `${product}${preset ? ' · ' + MarketingExtensions.presetName(preset.id, preset.name) : ''}`;
 }
@@ -54,7 +59,7 @@ async function exportAtlas() {
   const result = await desk.exportAtlas(selected.value);
   if (result.ok) {
     downloadBlob(result.value, 'ocharo-card-atlas.pdf');
-    desk.notice.value = 'Atlas yuklab olindi.';
+    desk.notice.value = 'Atlas downloaded.';
   }
 }
 </script>
@@ -72,11 +77,11 @@ async function exportAtlas() {
       <div class="w-full max-w-56">
         <SelectPicker
           v-model="productId"
-          :options="workspace?.products.map((item) => ({ itemKey: item.id, value: item.id, label: item.name }))"
+          :options="listed.map((item) => ({ itemKey: item.id, value: item.id, label: item.name }))"
           ><SelectPickerTrigger :aria-label="ui('Atlas product')"><SelectPickerValue /></SelectPickerTrigger
           ><SelectPickerContent
             ><SelectPickerItem
-              v-for="item in workspace?.products"
+              v-for="item in listed"
               :key="item.id"
               :item-key="item.id"
               :label="item.name" /></SelectPickerContent
@@ -112,13 +117,14 @@ async function exportAtlas() {
         <p class="mt-2 min-h-12 text-xs leading-6 text-muted-foreground">
           {{ ui(MarketingExtensions.presetDescription(preset.id, preset.description)) }}
         </p>
-        <Button
+        <RightsButton
+          needs="edit"
           variant="outline"
           :is-full-width="true"
-          class="mt-4"
+          class="mt-4 min-h-11 lg:min-h-0"
           @click="desk.navigate(`/posts/new?product=${productId}&preset=${preset.id}`)"
           >{{ ui('Apply to post') }} <Icon :icon="ArrowRight" :size="15" class="ml-2"
-        /></Button>
+        /></RightsButton>
       </article>
     </div>
     <section class="rounded-2xl border border-border bg-card p-6">
@@ -129,17 +135,21 @@ async function exportAtlas() {
             {{ ui('The PDF uses the exact selected PNG images. Captions stay outside the cards.') }}
           </p>
         </div>
-        <Button
-          :is-disabled="!selected.length || desk.busy.value !== null"
+        <RightsButton
+          needs="edit"
+          class="min-h-11 lg:min-h-0"
+          :is-disabled="!selected.length || desk.busy.value !== null || rendererReason !== null"
           :is-loading="desk.busy.value === 'atlas'"
           @click="exportAtlas"
-          ><Icon :icon="Download" :size="16" class="mr-2" />{{ ui('Atlas PDF') }}</Button
+          ><Icon :icon="Download" :size="16" class="mr-2" />{{ ui('Atlas PDF') }}</RightsButton
         >
       </div>
+      <p v-if="rendererReason" role="status" class="mt-3 text-xs leading-5 text-warning">{{ ui(rendererReason) }}</p>
       <div v-if="outputs.length" class="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
         <button
           v-for="asset in outputs"
           :key="asset.id"
+          type="button"
           :class="[
             'overflow-hidden rounded-xl border p-2 text-left',
             selected.includes(asset.id) ? 'border-primary bg-primary-soft ring-1 ring-primary' : 'border-border',
@@ -147,7 +157,13 @@ async function exportAtlas() {
           :aria-pressed="selected.includes(asset.id)"
           @click="toggle(asset.id)"
         >
-          <img :src="asset.url" :alt="outputLabel(asset)" class="aspect-[4/5] w-full rounded-lg object-contain" />
+          <img
+            :src="AssetPictureExtensions.thumbnail(asset.url)"
+            alt=""
+            loading="lazy"
+            class="aspect-[4/5] w-full rounded-lg object-contain"
+            @error="AssetPictureExtensions.showOriginal($event, asset.url)"
+          />
           <p class="mt-2 truncate text-xs">{{ ui(outputLabel(asset)) }}</p>
         </button>
       </div>
@@ -156,18 +172,23 @@ async function exportAtlas() {
         <p class="mt-2 text-xs text-muted-foreground">
           {{ ui('Cards prepared in the post composer will appear here.') }}
         </p>
-        <Button class="mt-4" variant="ghost" size="sm" @click="desk.navigate('/posts/new')">{{
-          ui('Prepare card')
-        }}</Button>
+        <RightsButton
+          needs="edit"
+          class="mt-4 min-h-11 lg:min-h-0"
+          variant="ghost"
+          size="sm"
+          @click="desk.navigate('/posts/new')"
+          >{{ ui('Prepare card') }}</RightsButton
+        >
       </div>
     </section>
     <section class="grid gap-4 md:grid-cols-4">
       <div
         v-for="family in [
-          { id: 'T03', name: 'Detallar', note: 'Haqiqiy mato va ish yaqin fotosi.' },
-          { id: 'T04', name: 'Kiyilgan ko‘rinish', note: 'To‘liq kiyilgan foto va qisqa sarlavha.' },
-          { id: 'T05', name: 'A yoki B', note: 'Ikki haqiqiy rang yoki dizayn varianti.' },
-          { id: 'T06', name: 'Mahsulot faktlari', note: 'O‘lcham, mato va xarid ma’lumotlari.' },
+          { id: 'T03', name: 'Details', note: 'Close-up of the actual fabric and craftsmanship.' },
+          { id: 'T04', name: 'Worn look', note: 'Full outfit photo and a short heading.' },
+          { id: 'T05', name: 'A or B', note: 'Two actual colour or design variants.' },
+          { id: 'T06', name: 'Product facts', note: 'Size, fabric and purchase details.' },
         ]"
         :key="family.id"
         class="rounded-xl border border-dashed border-border p-5"

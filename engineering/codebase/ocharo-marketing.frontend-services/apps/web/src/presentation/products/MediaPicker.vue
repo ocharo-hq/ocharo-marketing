@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FilePicker, type FilePickerProps } from '@wod-sdk-beta/fe/presentation/forms';
-/** SDK 0.0.41 still omits the native accept attribute from `FilePickerProps`; delete this adapter once it declares it. */
+/** SDK 0.0.97 declares no `accept` on `FilePickerProps`; delete this adapter once it does. */
 interface Props extends /* @vue-ignore */ FilePickerProps {
   accept?: string;
 }

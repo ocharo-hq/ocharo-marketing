@@ -9,6 +9,8 @@ import type { ScheduleModel } from './ScheduleModel';
 import type { ConnectionModel } from './ConnectionModel';
 import type { MetricModel } from './MetricModel';
 import type { GenerationJobModel } from './GenerationJobModel';
+import type { WorkspaceCoverageModel } from './WorkspaceCoverageModel';
+import type { WorkspaceTotalsModel } from './WorkspaceTotalsModel';
 
 /** Represents the current local marketing workspace. */
 export interface WorkspaceModel {
@@ -42,4 +44,8 @@ export interface WorkspaceModel {
   publicationOperations?: PublicationOperationModel[];
   /** Separate server gates for provider activity. */
   deliverySettings?: DeliverySettingsModel;
+  /** How many records exist; a list shorter than its total holds only the latest ones. */
+  totals?: WorkspaceTotalsModel;
+  /** From when on the cut lists are complete. */
+  coverage: WorkspaceCoverageModel;
 }

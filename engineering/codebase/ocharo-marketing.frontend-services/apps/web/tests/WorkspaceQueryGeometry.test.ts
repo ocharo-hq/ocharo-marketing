@@ -1,16 +1,14 @@
 import { computed, ref, shallowRef } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
 import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
 import WorkspaceSkeleton from '../src/presentation/common/WorkspaceSkeleton.vue';
 import ManualEngagementPanel from '../src/presentation/results/ManualEngagementPanel.vue';
 import { MarketingWorkspaceKey, type MarketingWorkspace } from '../src/application/common';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 
 const wrappers: VueWrapper[] = [];
-beforeEach(() => useUiLocale().setUiLocale('en'));
 afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()));
 function shape(path: string) {
   const wrapper = mount(WorkspaceSkeleton, { props: { path } });

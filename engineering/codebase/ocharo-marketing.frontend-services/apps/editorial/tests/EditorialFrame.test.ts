@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import {
   ApiVersion,
   blogApplication,
@@ -13,7 +12,6 @@ const app = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<type
 vi.mock('../src/application/blog', () => ({
   useBlogStore: () => app.current.store,
   useArticleEditor: () => app.current.editor,
-  loadStoryOptions: () => app.current.loadStoryOptions(),
 }));
 vi.mock('../src/presentation/blog/StoriesPage.vue', () => ({ default: placeStub('StoriesPage', 'Stories') }));
 vi.mock('../src/presentation/blog/TopicsPage.vue', () => ({ default: placeStub('TopicsPage', 'Topics') }));
@@ -35,7 +33,7 @@ async function arrive(router: { currentRoute: { value: { path: string } } }, pat
   await flushPromises();
 }
 
-/** The sidebar's section list, in whichever language the interface shows. */
+/** The sidebar's section list. */
 function sidebar() {
   return wrapper!.get('aside').get('nav');
 }
@@ -48,7 +46,6 @@ function appLink(href: string) {
 beforeEach(() => {
   app.current = blogApplication();
   localStorage.clear();
-  useUiLocale().setUiLocale('en');
 });
 afterEach(() => {
   wrapper?.unmount();
@@ -90,18 +87,6 @@ describe('Ocharo frame in Editorial', () => {
     expect(appLink('https://localhost:8264/')).toBeUndefined();
     expect(appLink('https://localhost:8358/')?.textContent).toContain('Marketing');
     expect(appLink('https://localhost:8284/')?.target).toBe('_blank');
-  });
-
-  it('names Editorial in the apps menu by its own key, as Desk does, in the chosen language', async () => {
-    await renderAt('/topics');
-    useUiLocale().setUiLocale('uz');
-    await flushPromises();
-
-    await wrapper!.get('header button[aria-label="Ocharo ilovalari — Tahririyat"]').trigger('click');
-    await flushPromises();
-
-    expect(document.querySelector('[aria-current="true"]')?.textContent).toContain('Tahririyat');
-    expect(document.querySelector('[aria-current="true"]')?.textContent).toContain('Blog hikoyalari');
   });
 
   it('lists the sections and the public site in the sidebar, marks the open one and names the place', async () => {
@@ -187,7 +172,7 @@ describe('Ocharo frame in Editorial', () => {
     expect(bar.get('[aria-current="page"]').text()).toBe('Site settings');
   });
 
-  it('reports the app and API versions and offers appearance and language without an Ocharo session', async () => {
+  it('reports the app and API versions and offers appearance, with no language choice, without an Ocharo session', async () => {
     await renderAt('/topics', { session: { isAuthenticated: false } });
 
     await wrapper!.get('header button[aria-label="Account menu"]').trigger('click');
@@ -203,24 +188,29 @@ describe('Ocharo frame in Editorial', () => {
     ]);
     expect(menu.find('[data-account-menu-sign-out]').exists()).toBe(false);
     expect(menu.find('[data-account-menu-appearance]').exists()).toBe(true);
-    expect(menu.findAll('[data-account-menu-languages] [role="menuitemradio"]')).toHaveLength(3);
+    expect(menu.find('[data-account-menu-languages]').exists()).toBe(false);
   });
 
   it('still asks before a sidebar section change discards an unsaved story', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     const { router } = await renderAt('/stories/story');
     app.current.editor.draft.value = { ...app.current.editor.draft.value, title: 'Unsaved title' };
     await flushPromises();
+    const answer = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
+        .find((button) => button.textContent?.trim() === label)!
+        .click();
 
     await sidebar().get('a[href="/topics"]').trigger('click');
     await flushPromises();
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.path).toBe('/stories/story');
+    answer('Continue editing');
+    await flushPromises();
     expect(router.currentRoute.value.path).toBe('/stories/story');
     expect(app.current.editor.draft.value.title).toBe('Unsaved title');
 
-    confirm.mockReturnValue(true);
     await sidebar().get('a[href="/topics"]').trigger('click');
+    await flushPromises();
+    answer('Leave without saving');
     await arrive(router, '/topics');
   });
 });

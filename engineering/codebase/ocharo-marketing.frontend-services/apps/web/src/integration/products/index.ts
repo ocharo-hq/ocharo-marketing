@@ -1,0 +1,1 @@
+export { AssetPictureExtensions } from './AssetPictureExtensions';

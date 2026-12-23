@@ -1,7 +1,10 @@
 export { createMarketingApi, marketingApi } from './MarketingApi';
 export { MarketingDecoders } from './MarketingDecoders';
+export type { BulkDraftCreateApiRequest } from './models/BulkDraftCreateApiRequest';
 export type { CardCreateApiRequest } from './models/CardCreateApiRequest';
 export type { DraftCreateUpdateApiRequest } from './models/DraftCreateUpdateApiRequest';
 export type { GenerationCreateApiRequest } from './models/GenerationCreateApiRequest';
 export type { QueuePublicationApiRequest } from './models/QueuePublicationApiRequest';
 export type { SourceAnalysisCreateApiRequest } from './models/SourceAnalysisCreateApiRequest';
+export type { StoryDraftCreateApiRequest } from './models/StoryDraftCreateApiRequest';
+export type { TextSuggestionApiRequest } from './models/TextSuggestionApiRequest';

@@ -1,4 +1,4 @@
-/** Represents connection data used by the marketing workspace. */
+/** Represents a channel account or a provider and what it is set up for. */
 export interface ConnectionModel {
   /** The id value. */
   id: string;
@@ -31,4 +31,6 @@ export interface ConnectionModel {
   verifiedAt?: string | null;
   safeMessage?: string | null;
   canVerify?: boolean;
+  /** How many queued posts the verification just answered held. */
+  heldCount?: number;
 }

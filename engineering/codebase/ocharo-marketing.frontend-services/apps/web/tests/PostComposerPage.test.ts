@@ -1,13 +1,14 @@
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
 import { flushPromises, mount } from '@vue/test-utils';
 import { shallowRef, ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiFailureFactory } from '@wod-sdk-beta/fe/foundation/http';
+import { requestFailureMessage } from '@ocharomarketing/connect/RequestFeedback';
 import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
 import { DateTimeInput } from '@wod-sdk-beta/fe/presentation/forms';
 import { createAppRouter, RouterHistoryMode } from '@wod-sdk-beta/fe/router';
 import { MarketingWorkspaceKey, type MarketingWorkspace } from '../src/application/common';
 import type { DraftModel, WorkspaceModel } from '../src/domain/marketing';
+import { postsApi } from '../src/integration/posts';
 import PostComposerPage from '../src/presentation/posts/pages/PostComposerPage.vue';
 
 const wrappers: ReturnType<typeof mount>[] = [];
@@ -19,6 +20,7 @@ afterEach(() => {
 function fixture(): WorkspaceModel {
   return {
     brand: { name: 'Ocharo', timezone: 'Asia/Tashkent', handle: null },
+    coverage: { draftsUpdatedAfter: null, schedulesAfter: null },
     products: [
       {
         id: 'product',
@@ -70,18 +72,19 @@ function fixture(): WorkspaceModel {
 
 /** Mounts the real composer with explicit application ports. */
 async function render(original?: DraftModel, assetRole = 'front') {
-  useUiLocale().setUiLocale('uz');
+  vi.spyOn(postsApi, 'getDraft').mockResolvedValue(ResultExtensions.fail(ApiFailureFactory.create('transport')));
+  vi.spyOn(postsApi, 'getCardRenderer').mockResolvedValue(ResultExtensions.ok({ isAvailable: true, message: null }));
   const source = fixture();
   source.assets[0]!.role = assetRole;
   if (original) source.drafts = [original];
   const workspace = shallowRef(source);
   const job = {
     id: 'job',
-    kind: 'card',
+    kind: 'card' as const,
     provider: 'local',
     prompt: '',
     productId: 'product',
-    status: 'queued',
+    status: 'queued' as const,
     createdAt: '2026-09-27T00:00:00Z',
     outputAssetIds: [] as string[],
     message: null,
@@ -95,6 +98,9 @@ async function render(original?: DraftModel, assetRole = 'front') {
     busy: ref(null),
     error: ref(null),
     notice: ref(null),
+    loading: ref(false),
+    reviewedCopy: shallowRef(null),
+    failureMessage: requestFailureMessage,
     navigate: vi.fn(),
     renderCard,
   } as unknown as MarketingWorkspace;
@@ -139,38 +145,38 @@ describe('post composer output ownership', () => {
     );
     await wrapper
       .findAll('button')
-      .find((button) => button.text().includes('Tekshirildi deb belgilash'))!
+      .find((button) => button.text().includes('Mark as reviewed'))!
       .trigger('click');
     await flushPromises();
-    await wrapper.get('textarea[aria-label="Post matni"]').setValue('Caption B');
+    await wrapper.get('textarea[aria-label="Post caption"]').setValue('Caption B');
     finish(ResultExtensions.ok({ ...original, status: 'approved', approvedRevision: 1 }));
     await flushPromises();
-    expect((wrapper.get('textarea[aria-label="Post matni"]').element as HTMLTextAreaElement).value).toBe('Caption B');
-    expect(wrapper.text()).toContain('Saqlanmagan');
+    expect((wrapper.get('textarea[aria-label="Post caption"]').element as HTMLTextAreaElement).value).toBe('Caption B');
+    expect(wrapper.text()).toContain('Unsaved');
     expect(
       wrapper
         .findAll('button')
-        .find((button) => button.text() === 'Eksport')!
+        .find((button) => button.text() === 'Export')!
         .attributes('disabled'),
     ).toBeDefined();
   });
 
   it('preserves edits entered while a save response is pending', async () => {
     const { wrapper, desk } = await render();
-    let finish!: (result: Awaited<ReturnType<MarketingWorkspace['saveDraft']>>) => void;
-    desk.saveDraft = vi.fn(
+    let finish!: (result: Awaited<ReturnType<MarketingWorkspace['createDraft']>>) => void;
+    desk.createDraft = vi.fn(
       () =>
-        new Promise<Awaited<ReturnType<MarketingWorkspace['saveDraft']>>>((resolve) => {
+        new Promise<Awaited<ReturnType<MarketingWorkspace['createDraft']>>>((resolve) => {
           finish = resolve;
         }),
     );
-    await wrapper.get('textarea[aria-label="Post matni"]').setValue('Caption A');
+    await wrapper.get('textarea[aria-label="Post caption"]').setValue('Caption A');
     await wrapper
       .findAll('button')
-      .find((button) => button.text() === 'Saqlash')!
+      .find((button) => button.text() === 'Save')!
       .trigger('click');
     await flushPromises();
-    await wrapper.get('textarea[aria-label="Post matni"]').setValue('Caption B');
+    await wrapper.get('textarea[aria-label="Post caption"]').setValue('Caption B');
     finish(
       ResultExtensions.ok({
         id: 'saved',
@@ -189,8 +195,8 @@ describe('post composer output ownership', () => {
       }),
     );
     await flushPromises();
-    expect((wrapper.get('textarea[aria-label="Post matni"]').element as HTMLTextAreaElement).value).toBe('Caption B');
-    expect(wrapper.text()).toContain('Saqlanmagan');
+    expect((wrapper.get('textarea[aria-label="Post caption"]').element as HTMLTextAreaElement).value).toBe('Caption B');
+    expect(wrapper.text()).toContain('Unsaved');
   });
 
   it('reopens the saved recipe while retaining its explicit selected output', async () => {
@@ -217,23 +223,21 @@ describe('post composer output ownership', () => {
         offsetY: -0.03,
       },
     });
-    expect((wrapper.get('input[aria-label="Post sarlavhasi"]').element as HTMLInputElement).value).toBe(
-      'Artwork title',
-    );
-    expect((wrapper.get('input[aria-label="Qo‘shimcha satr"]').element as HTMLInputElement).value).toBe(
+    expect((wrapper.get('input[aria-label="Post title"]').element as HTMLInputElement).value).toBe('Artwork title');
+    expect((wrapper.get('input[aria-label="Additional line"]').element as HTMLInputElement).value).toBe(
       'Saved subtitle',
     );
-    expect((wrapper.get('input[aria-label="Masshtab"]').element as HTMLInputElement).value).toBe('0.9');
-    expect((wrapper.get('input[aria-label="Gorizontal siljish"]').element as HTMLInputElement).value).toBe('0.02');
-    expect(wrapper.find('img[alt="Postga qo‘shilgan tayyor tasvir"]').exists()).toBe(true);
-    expect(wrapper.text()).not.toContain('Saqlanmagan');
+    expect((wrapper.get('input[aria-label="Scale"]').element as HTMLInputElement).value).toBe('0.9');
+    expect((wrapper.get('input[aria-label="Horizontal offset"]').element as HTMLInputElement).value).toBe('0.02');
+    expect(wrapper.find('img[alt="Image 1: front.png"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Unsaved');
   });
 
   it('offers a finished image only while the rendered composition remains unchanged', async () => {
     const { wrapper, workspace } = await render();
     await wrapper
       .findAll('button')
-      .find((button) => button.text().includes('Tasvirni tayyorlash'))!
+      .find((button) => button.text().includes('Prepare image'))!
       .trigger('click');
     await flushPromises();
     workspace.value = {
@@ -246,27 +250,26 @@ describe('post composer output ownership', () => {
       assets: [...workspace.value.assets, { ...workspace.value.assets[0]!, id: 'output', url: '/output.png' }],
     };
     await flushPromises();
-    expect(wrapper.findAll('button').some((button) => button.text() === 'Postga qo‘shish')).toBe(true);
-    await wrapper.get('input[aria-label="Post sarlavhasi"]').setValue('Changed title');
-    expect(wrapper.findAll('button').some((button) => button.text() === 'Postga qo‘shish')).toBe(false);
-    expect(wrapper.text()).toContain('tasvirni qayta tayyorlang');
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Add to post')).toBe(true);
+    await wrapper.get('input[aria-label="Post title"]').setValue('Changed title');
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Add to post')).toBe(false);
+    expect(wrapper.text()).toContain('Regenerate the image');
   });
 
   it('preserves selected original photographs while editing the title and caption', async () => {
     const { wrapper, desk } = await render();
-    desk.saveDraft = vi.fn(async () => ResultExtensions.fail(ApiFailureFactory.create('transport')));
+    desk.createDraft = vi.fn(async () => ResultExtensions.fail(ApiFailureFactory.create('transport')));
     await wrapper.get('button[aria-label="front.png"]').trigger('click');
-    await wrapper.get('input[aria-label="Post sarlavhasi"]').setValue('Independent photograph');
-    await wrapper.get('textarea[aria-label="Post matni"]').setValue('An edited caption');
+    await wrapper.get('input[aria-label="Post title"]').setValue('Independent photograph');
+    await wrapper.get('textarea[aria-label="Post caption"]').setValue('An edited caption');
     expect(wrapper.get('button[aria-label="front.png"]').attributes('aria-pressed')).toBe('true');
     await wrapper
       .findAll('button')
-      .find((button) => button.text() === 'Saqlash')!
+      .find((button) => button.text() === 'Save')!
       .trigger('click');
     await flushPromises();
-    expect(desk.saveDraft).toHaveBeenCalledWith(
+    expect(desk.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({ mediaIds: ['front'], caption: 'An edited caption' }),
-      undefined,
     );
   });
 
@@ -298,7 +301,7 @@ describe('post composer output ownership', () => {
       },
       'card',
     );
-    await wrapper.get('input[aria-label="Post sarlavhasi"]').setValue('New title');
+    await wrapper.get('input[aria-label="Post title"]').setValue('New title');
     expect(wrapper.get('button[aria-label="front.png"]').attributes('aria-pressed')).toBe('true');
   });
 
@@ -306,7 +309,7 @@ describe('post composer output ownership', () => {
     const { wrapper, workspace } = await render();
     await wrapper
       .findAll('button')
-      .find((button) => button.text().includes('Tasvirni tayyorlash'))!
+      .find((button) => button.text().includes('Prepare image'))!
       .trigger('click');
     await flushPromises();
     workspace.value = {
@@ -321,12 +324,12 @@ describe('post composer output ownership', () => {
     await flushPromises();
     await wrapper
       .findAll('button')
-      .find((button) => button.text() === 'Postga qo‘shish')!
+      .find((button) => button.text() === 'Add to post')!
       .trigger('click');
-    expect(wrapper.find('img[alt="Postga qo‘shilgan tayyor tasvir"]').exists()).toBe(true);
-    await wrapper.get('input[aria-label="Qo‘shimcha satr"]').setValue('New line');
-    expect(wrapper.find('img[alt="Postga qo‘shilgan tayyor tasvir"]').exists()).toBe(false);
-    expect(wrapper.text()).toContain('Saqlanmagan');
+    expect(wrapper.find('img[alt="Image 1: front.png"]').exists()).toBe(true);
+    await wrapper.get('input[aria-label="Additional line"]').setValue('New line');
+    expect(wrapper.find('img[alt="Image 1: front.png"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Unsaved');
   });
 });
 
@@ -348,7 +351,6 @@ describe('post scheduling time', () => {
       updatedAt: '2026-09-27T00:00:00Z',
     };
     const { wrapper } = await render(original);
-    useUiLocale().setUiLocale('en');
     await flushPromises();
     await wrapper
       .findAll('button')
@@ -375,7 +377,7 @@ describe('post scheduling time', () => {
 });
 
 describe('post language independence', () => {
-  it('keeps the authored caption and selected post language when the interface switches', async () => {
+  it('keeps the authored caption and the post language apart from the English interface', async () => {
     const original: DraftModel = {
       id: 'saved',
       title: 'Title',
@@ -392,12 +394,11 @@ describe('post language independence', () => {
       updatedAt: '2026-09-27T00:00:00Z',
     };
     const { wrapper } = await render(original);
-    useUiLocale().setUiLocale('ru');
     await flushPromises();
-    expect((wrapper.get('textarea[aria-label="Текст поста"]').element as HTMLTextAreaElement).value).toBe('Save');
-    expect((wrapper.get('input[aria-label="Заголовок поста"]').element as HTMLInputElement).value).toBe('Title');
+    expect((wrapper.get('textarea[aria-label="Post caption"]').element as HTMLTextAreaElement).value).toBe('Save');
+    expect((wrapper.get('input[aria-label="Post title"]').element as HTMLInputElement).value).toBe('Title');
     const english = wrapper.findAll('button').find((button) => button.text() === 'EN');
-    expect(english?.classes()).toContain('border-primary');
-    expect(wrapper.text()).toContain('Язык поста');
+    expect(english?.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.text()).toContain('Post language');
   });
 });

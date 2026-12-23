@@ -4,7 +4,7 @@ import { ResultExtensions } from '@wod-sdk-beta/fe/foundation/results';
 import CoverImageEditor from '../src/presentation/blog/components/CoverImageEditor.vue';
 import type { ImageEditRecipe } from '@wod-sdk-beta/fe/domain/imageEditing';
 const api = vi.hoisted(() => ({ editingCapabilities: vi.fn(), previewMediaEdit: vi.fn(), applyMediaEdit: vi.fn() }));
-vi.mock('../src/integration/blog', () => ({ blogApi: api, describeFailure: () => 'Request failed.' }));
+vi.mock('../src/integration/blog', () => ({ blogApi: api }));
 const sha = 'a'.repeat(64),
   media = {
     sha256: sha,

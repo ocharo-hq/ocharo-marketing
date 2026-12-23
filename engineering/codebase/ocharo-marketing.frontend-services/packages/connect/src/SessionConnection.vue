@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useUiLocale } from "./UseUiLocale";
-import { computed, onMounted, onUnmounted } from "vue";
+import { useUiLocale } from './UseUiLocale';
+import { computed, onMounted, onUnmounted } from 'vue';
 import {
   integrationSession as session,
   integrationError as error,
@@ -10,83 +10,77 @@ import {
   integrationReturnPath,
   hasSignInError,
   signInUrl,
-} from "./session";
+} from './session';
+
+/** Says when the Ocharo session needs the operator, and reads it again while it is not known to have ended. */
+defineOptions({ name: 'SessionConnection' });
+/** @internal How often the session is read again (ms). */
+const RefreshIntervalMs = 30_000;
 const { t: ui } = useUiLocale();
 
-// Signs in again at the page where the session expired, captured before any later navigation.
-const loginUrl = computed(() =>
-  signInUrl(integrationReturnPath.value ?? undefined),
-);
-const signedOut = computed(
-  () => session.value !== null && !session.value.active,
-);
-const readOnly = computed(
-  () => session.value?.active === true && !session.value.canEdit,
-);
+/** The sign-in address that returns to the page where the session ended. */
+const loginUrl = computed(() => signInUrl(integrationReturnPath.value ?? undefined));
+const signedOut = computed(() => session.value !== null && !session.value.active);
+const readOnly = computed(() => session.value?.active === true && !session.value.canEdit);
+/** Whether a signed-in session could not be confirmed by its last read. */
+const unconfirmed = computed(() => session.value?.active === true && error.value !== '');
+/** The panel's heading. */
+const heading = computed(() => {
+  if (!session.value) return ui('Check your Ocharo connection');
+  if (signedOut.value) return ui('Reconnect to Ocharo');
+  return unconfirmed.value ? ui('Ocharo connection interrupted') : ui('Signed in to Ocharo');
+});
+/** Reads the session when the operator returns to this tab, such as from signing in elsewhere. */
 function refreshOnFocus() {
-  if (session.value) void refreshIntegration();
+  void refreshIntegration();
 }
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   timer = setInterval(() => {
-    if (session.value?.active) void refreshIntegration();
-  }, 30_000);
-  window.addEventListener("focus", refreshOnFocus);
+    if (!signedOut.value) void refreshIntegration();
+  }, RefreshIntervalMs);
+  window.addEventListener('focus', refreshOnFocus);
 });
 onUnmounted(() => {
   if (timer) clearInterval(timer);
-  window.removeEventListener("focus", refreshOnFocus);
+  window.removeEventListener('focus', refreshOnFocus);
 });
 </script>
 <template>
   <section
-    v-if="!session || signedOut || readOnly"
+    v-if="!session || signedOut || readOnly || unconfirmed"
     :aria-label="ui('Ocharo connection')"
     class="session-connection"
     :class="{ disconnected: !session?.active }"
   >
     <div>
-      <strong>{{
-        !session
-          ? ui("Check your Ocharo connection")
-          : signedOut
-            ? ui("Reconnect to Ocharo")
-            : ui("Signed in to Ocharo")
-      }}</strong>
+      <strong>{{ heading }}</strong>
       <p v-if="error" role="alert">{{ ui(error) }}</p>
       <p v-else-if="signedOut && hasSignInError()">
-        {{ ui("Sign-in did not complete. Try again.") }}
+        {{ ui('Sign-in did not complete. Try again.') }}
       </p>
       <p v-else-if="signedOut">
-        {{ ui("Use your Ocharo account across all apps.") }}
+        {{ ui('Use your Ocharo account across all apps.') }}
       </p>
-      <p v-else-if="readOnly">{{ ui("You have read-only access.") }}</p>
+      <p v-else-if="readOnly">{{ ui('You have read-only access.') }}</p>
       <p v-if="signedOut && !integrationIdentityChanged">
-        {{ ui("Reconnection opens a new tab. Your unsaved edits stay here.") }}
+        {{ ui('Reconnection opens a new tab. Your unsaved edits stay here.') }}
       </p>
     </div>
-    <a
-      v-if="integrationIdentityChanged"
-      href=""
-      target="_blank"
-      rel="noopener noreferrer"
-      >{{ ui("Open app in a new tab") }}</a
-    >
-    <a
-      v-else-if="signedOut"
-      :href="loginUrl"
-      target="_blank"
-      rel="noopener noreferrer"
-      >{{ ui("Sign in to Ocharo") }}</a
-    >
+    <a v-if="integrationIdentityChanged" href="" target="_blank" rel="noopener noreferrer">{{
+      ui('Open app in a new tab')
+    }}</a>
+    <a v-else-if="signedOut" :href="loginUrl" target="_blank" rel="noopener noreferrer">{{
+      ui('Sign in to Ocharo')
+    }}</a>
     <button
-      v-if="!readOnly"
+      v-if="!readOnly || unconfirmed"
       type="button"
       :disabled="integrationChecking"
       :aria-busy="integrationChecking"
       @click="refreshIntegration"
     >
-      {{ ui("Check connection") }}
+      {{ ui('Check connection') }}
     </button>
   </section>
 </template>

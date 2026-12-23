@@ -1,117 +1,59 @@
-import { computed, readonly, ref } from "vue";
-import { translateUi, type UiLocale } from "./UiMessages";
-export type { UiLocale } from "./UiMessages";
-export const operatorLocaleKey = "ocharo.operator.locale";
-/** The interface languages, each named in its own language, as the account menu lists them. */
-export const interfaceLanguages: readonly {
-  readonly value: UiLocale;
-  readonly label: string;
-}[] = [
-  { value: "uz", label: "O‘zbekcha" },
-  { value: "ru", label: "Русский" },
-  { value: "en", label: "English" },
-];
-const currentLocale = ref<UiLocale>("en");
-const localeNames = { en: "en-GB", uz: "uz-Latn-UZ", ru: "ru-RU" } as const;
-const uzMonths = [
-  "yan",
-  "fev",
-  "mar",
-  "apr",
-  "may",
-  "iyn",
-  "iyl",
-  "avg",
-  "sen",
-  "okt",
-  "noy",
-  "dek",
-];
-function isUiLocale(value: unknown): value is UiLocale {
-  return value === "en" || value === "uz" || value === "ru";
-}
-/** Initializes only operator preferences; article and product languages stay in their own documents. */
-export function initializeUiLocale(): void {
-  let saved: string | null = null;
-  try {
-    saved = localStorage.getItem(operatorLocaleKey);
-  } catch {
-    /* Private sessions retain an in-memory choice. */
+import { translateUi } from './UiMessages';
+
+/** The one language every Ocharo app's interface speaks. */
+export const InterfaceLocale = 'en';
+
+/** @internal English with the day first. */
+const FormatLocale = 'en-GB';
+/** @internal The zone every operator time is shown in. */
+const OperatorTimeZone = 'Asia/Tashkent';
+/** @internal What stands for a date nobody set. */
+const NoDate = '—';
+/** @internal Each formatter once per option set; a list formats the same shape for every row. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const numberFormat = new Intl.NumberFormat(FormatLocale);
+
+/** @internal Reads the cached formatter for one option set. */
+function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(FormatLocale, options);
+    dateFormats.set(key, format);
   }
-  const preferred =
-    saved ??
-    (typeof navigator === "undefined"
-      ? "en"
-      : navigator.language.split("-")[0]);
-  currentLocale.value = isUiLocale(preferred) ? preferred : "en";
-  if (typeof document !== "undefined")
-    document.documentElement.lang = currentLocale.value;
+  return format;
 }
+
+/** Provides access to the interface's wording and its date and number formats. */
 export function useUiLocale() {
-  function setUiLocale(value: string): void {
-    if (!isUiLocale(value)) return;
-    currentLocale.value = value;
-    if (typeof document !== "undefined") document.documentElement.lang = value;
-    try {
-      localStorage.setItem(operatorLocaleKey, value);
-    } catch {
-      /* The current session still switches. */
-    }
+  /** Resolves an interface message and fills its `{name}` variables. */
+  function t(source: string | number | null | undefined, variables?: Record<string, string | number>): string {
+    return source == null ? '' : translateUi(String(source), variables);
   }
-  function t(
-    source: string | number | null | undefined,
-    variables?: Record<string, string | number>,
-  ): string {
-    return source == null
-      ? ""
-      : translateUi(String(source), currentLocale.value, variables);
-  }
-  function formatDate(
-    value: string | Date | null | undefined,
-    options: Intl.DateTimeFormatOptions = {},
-  ): string {
-    if (!value) return "—";
+
+  /** Formats a date in Tashkent time: day and short month, unless `options` say more. */
+  function formatDate(value: string | Date | null | undefined, options: Intl.DateTimeFormatOptions = {}): string {
+    if (!value) return NoDate;
     const date = value instanceof Date ? value : new Date(value);
-    if (!Number.isFinite(date.getTime())) return t("Date needs checking");
-    const settings: Intl.DateTimeFormatOptions = {
-      day: "numeric",
-      month: "short",
+    if (!Number.isFinite(date.getTime())) return t('Date needs checking');
+    return dateFormat({
+      day: 'numeric',
+      month: 'short',
       ...options,
-      timeZone: "Asia/Tashkent",
-    };
-    // Explicit Uzbek month names avoid incomplete ICU locale data on some browsers.
-    if (currentLocale.value === "uz") {
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        ...settings,
-        month: settings.month ? "numeric" : undefined,
-        hourCycle: "h23",
-      }).formatToParts(date);
-      return parts
-        .map((part) =>
-          part.type === "month" && settings.month === "short"
-            ? (uzMonths[Number(part.value) - 1] ?? part.value)
-            : part.value,
-        )
-        .join("");
-    }
-    return new Intl.DateTimeFormat(localeNames[currentLocale.value], {
-      ...settings,
-      hourCycle: "h23",
+      timeZone: OperatorTimeZone,
+      hourCycle: 'h23',
     }).format(date);
   }
-  return {
-    uiLocale: readonly(currentLocale),
-    setUiLocale,
-    t,
-    formatDate,
-    formatWhen: (value: string | Date | null | undefined, withTime = true) =>
-      formatDate(value, {
-        year: "numeric",
-        ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-      }),
-    formatNumber: (value: number) =>
-      new Intl.NumberFormat(localeNames[currentLocale.value]).format(value),
-    sdkMessages: computed(() => sdkMessageDictionary(currentLocale.value)),
-  };
+
+  /** Formats a date with its year, and its time unless `withTime` is `false`. */
+  function formatWhen(value: string | Date | null | undefined, withTime = true): string {
+    return formatDate(value, { year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  }
+
+  /** Formats a whole or decimal number with its separators. */
+  function formatNumber(value: number): string {
+    return numberFormat.format(value);
+  }
+
+  return { t, formatDate, formatWhen, formatNumber };
 }
-import { sdkMessageDictionary } from "./SdkMessages";

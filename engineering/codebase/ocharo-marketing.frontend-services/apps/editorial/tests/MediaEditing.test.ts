@@ -7,10 +7,7 @@ import { ImageEditRecipeExtensions } from '@wod-sdk-beta/fe/domain/imageEditing'
 import { useMediaEditing } from '../src/application/blog/UseMediaEditing';
 import type { MediaView } from '../src/domain/blog/BlogModels';
 const api = vi.hoisted(() => ({ editingCapabilities: vi.fn(), previewMediaEdit: vi.fn(), applyMediaEdit: vi.fn() }));
-vi.mock('../src/integration/blog', () => ({
-  blogApi: api,
-  describeFailure: () => 'Request failed; your cover is unchanged.',
-}));
+vi.mock('../src/integration/blog', () => ({ blogApi: api }));
 const original: MediaView = {
   sha256: 'a'.repeat(64),
   fileName: 'original.png',
@@ -143,7 +140,7 @@ describe('image editing session', () => {
     await setup();
     expect(await controls.apply(controls.recipe.value)).toBeNull();
     expect(source.value.sha256).toBe(original.sha256);
-    expect(controls.error.value).toContain('unchanged');
+    expect(controls.error.value).toContain('Your edits are preserved');
     expect(controls.busy.value).toBe(false);
     expect(await controls.apply(controls.recipe.value)).toEqual(edited);
   });

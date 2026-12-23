@@ -2,44 +2,8 @@
 @import '@wod-sdk-beta/fe/styles.css';
 
 /* The fe SDK's Ocharo theme (Ink and Raspberry / Neutral graphite) and its ambient backdrop, applied by
-   `theme-ocharo` on <html> (index.html) with `dark` from the colour-mode provider. After styles.css, so it wins. */
+   `theme-ocharo` on <html> with `dark` from the colour-mode provider. After styles.css, so it wins. */
 @import '@wod-sdk-beta/fe/themes.css';
 
-/* The Ocharo frame's base and marks, shared with Editorial; the glass is the theme's. */
+/* What the Ocharo desks share: the type, the frame's base and its marks. */
 @import '@ocharomarketing/connect/OcharoFrame.css';
-@source '../../node_modules/@wod-sdk-beta/fe/dist';
-@source '../../../../packages/connect/src';
-
-/* Type and paper depth are Marketing's own; every colour comes from the theme. */
-@theme {
-  --font-sans: 'Avenir Next', 'Segoe UI', sans-serif;
-  --font-editorial: Georgia, 'Times New Roman', serif;
-  --shadow-paper: 0 12px 35px rgb(24 32 60 / 4%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms;
-    transition-duration: 0.01ms;
-  }
-}
-
-.query-region {
-  min-height: 18rem;
-}
-.query-label {
-  min-height: 18rem;
-  display: grid;
-  place-content: center;
-  text-align: center;
-  padding: 1.5rem;
-  font-size: 0.875rem;
-  color: var(--color-muted-foreground);
-}
-@media (prefers-reduced-motion: reduce) {
-  .animate-pulse {
-    animation: none;
-  }
-}

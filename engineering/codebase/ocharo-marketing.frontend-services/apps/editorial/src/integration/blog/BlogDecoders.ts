@@ -9,14 +9,11 @@ import type {
   CatalogueProduct,
   MediaView,
   SettingsEnvelope,
+  TopicDocument,
 } from '../../domain/blog/BlogModels';
 import type { MediaEditingCapabilities } from '../../domain/blog/MediaEditingModels';
 
-/**
- * The Blog API writes JSON through the SDK preset, which omits null properties (`WhenWritingNull`). These readers
- * restore each omitted nullable field as `null`, the value the editor models hold, and keep every other field as
- * the API sent it. An older API's explicit `null` reads the same.
- */
+/** @internal A JSON object of the Blog API, which leaves out each null field; the readers put it back as `null`. */
 type Wire = Record<string, unknown>;
 
 /** @internal Copies an object with each listed field `null` where the API left it out; anything else stays as sent. */
@@ -67,15 +64,20 @@ export function readDocument(value: unknown): ArticleDocument {
 
 /** Reads a story with its revision; a value without a document object is left for the caller to refuse. */
 export function readDetail(value: unknown): ArticleDetail {
-  const detail = value as ArticleDetail;
+  const detail = withNulls<ArticleDetail>(value, ['scheduleRefusal']);
   return { ...detail, document: readDocument(detail.document) };
 }
 
 /** Reads the story list. */
 export function readSummaries(value: unknown): ArticleSummary[] {
   return each(value, (item) =>
-    withNulls<ArticleSummary>(item, ['excerpt', 'publishAt', 'publishedAt', 'translationKey']),
+    withNulls<ArticleSummary>(item, ['excerpt', 'publishAt', 'publishedAt', 'translationKey', 'scheduleRefusal']),
   );
+}
+
+/** Reads one topic with its revision. */
+export function readTopic(value: unknown): TopicDocument {
+  return withNulls<TopicDocument>(value, ['translations']);
 }
 
 /** Reads the site settings and their revision. */

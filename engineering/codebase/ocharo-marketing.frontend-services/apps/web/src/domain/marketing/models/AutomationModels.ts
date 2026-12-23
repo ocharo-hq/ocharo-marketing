@@ -1,10 +1,12 @@
+import type { ChannelType } from '../enums/ChannelType';
+import type { LocaleType } from '../enums/LocaleType';
 import type { DraftModel } from './DraftModel';
 import type { ScheduleModel } from './ScheduleModel';
 
 /** A recurring publishing slot for one channel in Asia/Tashkent time. Days use 1 (Monday) to 7 (Sunday). */
 export interface PostingSlotModel {
   id: string;
-  channel: string;
+  channel: ChannelType;
   days: number[];
   time: string;
   enabled: boolean;
@@ -15,13 +17,15 @@ export interface AutomationSettingsModel {
   slots: PostingSlotModel[];
   draftNewCatalogueProducts: boolean;
   defaultPresetId: string;
-  defaultChannels: string[];
-  defaultLocale: string;
+  defaultChannels: ChannelType[];
+  defaultLocale: LocaleType;
   captionTemplates: Record<string, string>;
   /** Unattended catalogue sync interval in hours; 0 = off. */
   autoSyncHours: number;
   /** Unattended slot planning horizon in days; 0 = off. */
   autoFillDays: number;
+  /** The saved version a write is checked against. */
+  revision: number;
 }
 
 /** Last unattended automation passes. */
@@ -32,6 +36,8 @@ export interface AutomationRunModel {
   lastFillPlanned: number;
   lastError: string | null;
   lastErrorAt: string | null;
+  /** New catalogue products still waiting for their draft. */
+  pendingDraftProductIds?: string[];
 }
 
 /** What a catalogue sync did. */
@@ -42,6 +48,8 @@ export interface CatalogueSyncReportModel {
   imagesStored: number;
   newProductIds: string[];
   draftIds: string[];
+  /** Products the catalogue stopped listing. */
+  withdrawnProductIds?: string[];
   warnings: string[];
 }
 

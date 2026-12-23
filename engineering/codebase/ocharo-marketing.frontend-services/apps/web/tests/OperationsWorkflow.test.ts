@@ -1,10 +1,3 @@
-import { feedbackBus } from '@ocharomarketing/connect/Feedback';
-import { useUiLocale } from '@ocharomarketing/connect/UseUiLocale';
-import { beforeEach as beforeLocaleTest } from 'vitest';
-beforeLocaleTest(() => {
-  useUiLocale().setUiLocale('uz');
-  vi.spyOn(feedbackBus, 'notify');
-});
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { shallowRef, ref } from 'vue';
@@ -22,7 +15,6 @@ import { OperationsExtensions } from '../src/domain/marketing/OperationsExtensio
 import { MarketingDecoders, createMarketingApi } from '../src/integration/common';
 import ChannelsPage from '../src/presentation/channels/ChannelsPage.vue';
 import ManualEngagementPanel from '../src/presentation/results/ManualEngagementPanel.vue';
-import PostMediaPicker from '../src/presentation/posts/PostMediaPicker.vue';
 const wrappers: ReturnType<typeof mount>[] = [];
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
@@ -69,7 +61,12 @@ function overview(): OperationsOverviewModel {
       lastError: null,
       lastErrorAt: null,
     },
-    delivery: { publishingEnabled: false, metricReadsEnabled: false, accountVerificationEnabled: false },
+    delivery: {
+      publishingEnabled: false,
+      metricReadsEnabled: false,
+      accountVerificationEnabled: false,
+      maximumLatenessMinutes: 360,
+    },
     approvedUnplanned: 0,
     queued: 0,
     running: 0,
@@ -160,13 +157,13 @@ describe('channel operations', () => {
     );
     await wrapper
       .findAll('button')
-      .find((b) => b.text() === 'Rejani tahrirlash')!
+      .find((b) => b.text() === 'Edit plan')!
       .trigger('click');
     await wrapper.findAll('textarea')[0]!.setValue('International recognition');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect((wrapper.findAll('textarea')[0]!.element as HTMLTextAreaElement).value).toBe('International recognition');
-    expect(wrapper.text()).toContain('Saqlanmagan o‘zgarishlar');
+    expect(wrapper.text()).toContain('Unsaved changes');
     await router.push('/elsewhere');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/');
@@ -179,7 +176,7 @@ describe('channel operations', () => {
     );
     await wrapper
       .findAll('button')
-      .find((b) => b.text() === 'Kuzatuv qo‘shish')!
+      .find((b) => b.text() === 'Add observation')!
       .trigger('click');
     await wrapper.get('input[maxlength="160"]').setValue('Manual post');
     await wrapper.get('input[type="url"]').setValue('https://example.test/post');
@@ -187,10 +184,7 @@ describe('channel operations', () => {
     await wrapper.get('textarea').setValue('Insights captured manually');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
-    expect(wrapper.text()).not.toContain('input is preserved');
-    expect(feedbackBus.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ description: expect.stringContaining('input is preserved') }),
-    );
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('Insights captured manually');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     const first = desk.recordEngagement.mock.calls[0]![0];
@@ -226,23 +220,5 @@ describe('channel operations', () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({ detail: 'Conflict' }, { status: 409 }));
     await createMarketingApi(fetcher).recordEngagement(evidence('a', '2026-09-29T10:00:00Z', 10).observation);
     expect(fetcher).toHaveBeenCalledOnce();
-  });
-  it('selects real image identifiers in explicit order and bounds the selection', async () => {
-    const asset = {
-      id: 'photo',
-      fileName: 'source.png',
-      contentType: 'image/png',
-      byteLength: 10,
-      sha256: 'test',
-      provenance: 'Source',
-      url: '/source.png',
-      role: 'front',
-    };
-    const wrapper = mount(PostMediaPicker, { props: { assets: [asset], modelValue: [], productAssetIds: ['photo'] } });
-    wrappers.push(wrapper);
-    await wrapper.get('button[aria-label="source.png"]').trigger('click');
-    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([['photo']]);
-    await wrapper.setProps({ modelValue: Array.from({ length: 10 }, (_, i) => `selected-${i}`) });
-    expect(wrapper.get('button').attributes('disabled')).toBeDefined();
   });
 });

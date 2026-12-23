@@ -1,14 +1,21 @@
 import { ApiFailureFactory, type ApiFailure } from '@wod-sdk-beta/fe/foundation/http';
 import { ResultExtensions, type Result } from '@wod-sdk-beta/fe/foundation/results';
 
+import {
+  ChannelType,
+  ConfirmedOutcomeType,
+  DraftStatus,
+  GenerationJobStatus,
+  GenerationJobType,
+  LocaleType,
+  PublicationStatus,
+  ScheduleStatus,
+} from '../../domain/marketing';
+
 /** @internal Marks a wire value a rule refused. */
 const Invalid = Symbol('invalid');
 
-/**
- * @internal Reads one wire value into the value the model holds, or refuses it with `Invalid`. The API writes JSON
- * through the SDK preset, which omits null properties (`WhenWritingNull`): a rule sees `undefined` where an older
- * API sent `null`.
- */
+/** @internal Reads one wire value into the model's, or refuses it with `Invalid`; the API omits a `null` property. */
 export type MarketingRule = (value: unknown) => unknown;
 
 /** @internal Validates a JSON object. */
@@ -19,19 +26,19 @@ const accept =
   (test: (value: unknown) => boolean): MarketingRule =>
   (value) =>
     test(value) ? value : Invalid;
-/** @internal Reads a string scalar. */
-const StringField = accept((value) => typeof value === 'string');
-/** @internal Reads a finite number scalar. */
-const NumberField = accept((value) => typeof value === 'number' && Number.isFinite(value));
-/** @internal Reads a boolean scalar. */
-const BooleanField = accept((value) => typeof value === 'boolean');
+/** Reads a string scalar. */
+export const StringField = accept((value) => typeof value === 'string');
+/** Reads a finite number scalar. */
+export const NumberField = accept((value) => typeof value === 'number' && Number.isFinite(value));
+/** Reads a boolean scalar. */
+export const BooleanField = accept((value) => typeof value === 'boolean');
 /** @internal Reads a JSON object without inspecting its entries. */
 const ObjectField = accept(isObject);
-/** @internal Reads one of the listed string values. */
-const oneOf = (...values: readonly string[]): MarketingRule =>
+/** Reads one of the listed string values. */
+export const oneOf = (...values: readonly string[]): MarketingRule =>
   accept((value) => typeof value === 'string' && values.includes(value));
-/** @internal Reads a value the API omits when it has none; the model holds `null` for both omission and `null`. */
-const nullable =
+/** Reads a value the API omits when it has none; the model holds `null` for both omission and `null`. */
+export const nullable =
   (rule: MarketingRule): MarketingRule =>
   (value) =>
     value === undefined || value === null ? null : rule(value);
@@ -40,8 +47,8 @@ const optional =
   (rule: MarketingRule): MarketingRule =>
   (value) =>
     value === undefined ? undefined : rule(value);
-/** @internal Reads an array using its item rule. */
-const list =
+/** Reads an array using its item rule. */
+export const list =
   (rule: MarketingRule): MarketingRule =>
   (value) => {
     if (!Array.isArray(value)) return Invalid;
@@ -66,8 +73,8 @@ const entries =
     }
     return read;
   };
-/** @internal Reads the listed fields and keeps unrecognized server data unchanged. */
-const shape =
+/** Reads the listed fields and keeps unrecognized server data unchanged. */
+export const shape =
   (fields: Record<string, MarketingRule>): MarketingRule =>
   (value) => {
     if (!isObject(value)) return Invalid;
@@ -100,6 +107,7 @@ const product = shape({
   reviewStatus: StringField,
   sourceRevision: StringField,
   issues: list(StringField),
+  withdrawnAt: NullableString,
 });
 const asset = shape({
   id: StringField,
@@ -110,6 +118,8 @@ const asset = shape({
   provenance: StringField,
   url: StringField,
   role: StringField,
+  createdAt: NullableString,
+  archivedAt: NullableString,
 });
 const preset = shape({
   id: StringField,
@@ -121,14 +131,26 @@ const preset = shape({
   width: NumberField,
   height: NumberField,
 });
+const channelType = oneOf(...Object.values(ChannelType));
+const localeType = oneOf(...Object.values(LocaleType));
+const jobType = oneOf(...Object.values(GenerationJobType));
+const jobStatus = oneOf(...Object.values(GenerationJobStatus));
+const channelBreach = shape({
+  channel: channelType,
+  limit: StringField,
+  maximum: NullableNumber,
+  actual: NullableNumber,
+  assetId: NullableString,
+  message: StringField,
+});
 const draft = shape({
   id: StringField,
   title: StringField,
   productId: StringField,
   presetId: StringField,
-  locale: StringField,
+  locale: localeType,
   caption: StringField,
-  channels: list(StringField),
+  channels: list(channelType),
   mediaIds: list(StringField),
   composition: nullable(
     shape({
@@ -143,20 +165,23 @@ const draft = shape({
   ),
   revision: NumberField,
   approvedRevision: NullableNumber,
-  status: StringField,
+  status: oneOf(...Object.values(DraftStatus)),
   createdAt: StringField,
   updatedAt: StringField,
+  archivedAt: NullableString,
+  limitBreaches: optional(list(channelBreach)),
 });
 const schedule = shape({
   id: StringField,
   draftId: StringField,
   draftRevision: NumberField,
   draftTitle: NullableString,
-  channel: StringField,
+  channel: channelType,
   scheduledAt: StringField,
-  status: StringField,
+  status: oneOf(...Object.values(ScheduleStatus)),
   message: NullableString,
   externalId: NullableString,
+  limitBreaches: optional(list(channelBreach)),
 });
 const connection = shape({
   connectionRevision: optional(NumberField),
@@ -169,6 +194,7 @@ const connection = shape({
   verifiedAt: NullableString,
   safeMessage: NullableString,
   canVerify: optional(BooleanField),
+  heldCount: optional(NumberField),
   id: StringField,
   name: StringField,
   kind: oneOf('social', 'image', 'text'),
@@ -187,19 +213,34 @@ const metric = shape({
 });
 const job = shape({
   id: StringField,
-  kind: StringField,
+  kind: jobType,
   provider: StringField,
   prompt: StringField,
   productId: NullableString,
-  status: StringField,
+  status: jobStatus,
   createdAt: StringField,
   outputAssetIds: list(StringField),
   message: NullableString,
+  referenceAssetIds: optional(list(StringField)),
+  model: NullableString,
 });
+const pendingJob = shape({ id: StringField, kind: jobType, status: jobStatus, createdAt: StringField });
+const totals = shape({
+  products: NumberField,
+  assets: NumberField,
+  drafts: NumberField,
+  schedules: NumberField,
+  generationJobs: NumberField,
+  publicationOperations: NumberField,
+});
+/** @internal Reads one page of a list. */
+const page = (rule: MarketingRule): MarketingRule =>
+  shape({ items: list(rule), pageNumber: NumberField, pageSize: NumberField, totalCount: NumberField });
 const deliverySettings = shape({
   publishingEnabled: BooleanField,
   metricReadsEnabled: BooleanField,
   accountVerificationEnabled: BooleanField,
+  maximumLatenessMinutes: NumberField,
 });
 const identity = shape({
   connectionId: StringField,
@@ -208,6 +249,7 @@ const identity = shape({
   accountId: StringField,
   destinationId: StringField,
   displayName: StringField,
+  username: NullableString,
   capabilities: list(StringField),
   verifiedAt: StringField,
 });
@@ -222,6 +264,23 @@ const receipt = shape({
   stage: StringField,
   externalId: StringField,
   relatedIds: nullable(entries(StringField)),
+  confirmation: nullable(
+    shape({
+      outcome: oneOf(...Object.values(ConfirmedOutcomeType)),
+      confirmedBy: StringField,
+      confirmedAt: StringField,
+      postUrl: NullableString,
+    }),
+  ),
+});
+const publicationStatus = oneOf(...Object.values(PublicationStatus));
+const publicationAttempt = shape({
+  operationId: StringField,
+  status: publicationStatus,
+  authorizedAt: StringField,
+  updatedAt: StringField,
+  message: NullableString,
+  receipt: nullable(receipt),
 });
 const publication = shape({
   id: StringField,
@@ -229,7 +288,7 @@ const publication = shape({
   provider: StringField,
   connectionId: StringField,
   connectionRevision: NumberField,
-  status: StringField,
+  status: publicationStatus,
   phase: StringField,
   dueAt: StringField,
   authorizedAt: StringField,
@@ -238,7 +297,11 @@ const publication = shape({
   message: NullableString,
   receipt: nullable(receipt),
   snapshot: shape({ draft, identity, media: list(deliveryAsset) }),
+  nextAttemptAt: NullableString,
+  priorAttempts: list(publicationAttempt),
   canCancel: BooleanField,
+  canConfirm: BooleanField,
+  canQueueAgain: BooleanField,
   canReconcile: BooleanField,
   reconciliationMessage: StringField,
 });
@@ -266,10 +329,10 @@ const metricCache = shape({
 const sourceAnalysis = shape({
   id: StringField,
   revision: NumberField,
-  status: oneOf('pending', 'ready', 'reviewed', 'unavailable', 'failed'),
+  status: oneOf('pending', 'ready', 'reviewed', 'unavailable', 'failed', 'unknown'),
   provider: StringField,
   model: NullableString,
-  locale: StringField,
+  locale: localeType,
   prompt: StringField,
   sources: list(shape({ assetId: StringField, sha256: StringField, fileName: StringField, provenance: StringField })),
   suggestedText: NullableString,
@@ -283,7 +346,7 @@ const automation = shape({
   slots: list(
     shape({
       id: StringField,
-      channel: StringField,
+      channel: channelType,
       days: list(NumberField),
       time: StringField,
       enabled: BooleanField,
@@ -291,11 +354,12 @@ const automation = shape({
   ),
   draftNewCatalogueProducts: BooleanField,
   defaultPresetId: StringField,
-  defaultChannels: list(StringField),
-  defaultLocale: StringField,
+  defaultChannels: list(channelType),
+  defaultLocale: localeType,
   captionTemplates: ObjectField,
   autoSyncHours: NumberField,
   autoFillDays: NumberField,
+  revision: NumberField,
 });
 const syncReport = shape({
   received: NumberField,
@@ -304,6 +368,7 @@ const syncReport = shape({
   imagesStored: NumberField,
   newProductIds: list(StringField),
   draftIds: list(StringField),
+  withdrawnProductIds: optional(list(StringField)),
   warnings: list(StringField),
 });
 const automationRun = shape({
@@ -313,9 +378,10 @@ const automationRun = shape({
   lastFillPlanned: NumberField,
   lastError: NullableString,
   lastErrorAt: NullableString,
+  pendingDraftProductIds: optional(list(StringField)),
 });
 const channelStrategy = shape({
-  channel: StringField,
+  channel: channelType,
   revision: NumberField,
   active: BooleanField,
   audience: StringField,
@@ -330,7 +396,7 @@ const channelStrategy = shape({
 });
 const engagement = shape({
   id: StringField,
-  channel: StringField,
+  channel: channelType,
   postUrl: StringField,
   title: StringField,
   scheduleId: NullableString,
@@ -362,10 +428,15 @@ export const MarketingDecoders = {
   preset,
   draft,
   drafts: list(draft),
+  draftPage: page(draft),
+  schedulePage: page(schedule),
+  assetPage: page(asset),
   schedule,
   connection,
   metric,
   job,
+  pendingJobs: list(pendingJob),
+  cardRenderer: shape({ isAvailable: BooleanField, message: NullableString }),
   preview: shape({ html: StringField, issues: list(StringField) }),
   scan: shape({ summary: StringField, suggestions: list(StringField), issues: list(StringField) }),
   text: shape({ text: StringField, provider: StringField, model: StringField }),
@@ -378,6 +449,7 @@ export const MarketingDecoders = {
   publicationOrNone: nullable(publication),
   observation,
   metricCache,
+  metricCaches: list(metricCache),
   sourceAnalysis,
   sourceAnalyses: list(sourceAnalysis),
   automation,
@@ -441,6 +513,7 @@ export const MarketingDecoders = {
     providerObservations: list(observation),
   }),
   caption: shape({ caption: StringField }),
+  creativeImport: shape({ draft: nullable(draft), reused: BooleanField }),
   workspace: shape({
     brand: shape({ name: StringField, timezone: StringField, handle: NullableString }),
     products: list(product),
@@ -453,6 +526,8 @@ export const MarketingDecoders = {
     generationJobs: list(job),
     publicationOperations: optional(list(publication)),
     deliverySettings: optional(deliverySettings),
+    totals: optional(totals),
+    coverage: shape({ draftsUpdatedAfter: NullableString, schedulesAfter: NullableString }),
   }),
   /** Whether `rule` accepts `value`. */
   accepts(rule: MarketingRule, value: unknown): boolean {
